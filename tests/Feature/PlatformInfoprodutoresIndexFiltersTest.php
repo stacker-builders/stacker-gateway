@@ -44,6 +44,46 @@ class PlatformInfoprodutoresIndexFiltersTest extends TestCase
         );
     }
 
+    public function test_email_search_returns_only_the_matching_account(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_PLATFORM_ADMIN]);
+        $target = $this->seller([
+            'name' => 'Ana',
+            'email' => 'ana@gmail.com',
+        ]);
+        $this->seller([
+            'name' => 'Juliana',
+            'email' => 'juliana@gmail.com',
+        ]);
+        $this->seller([
+            'name' => 'Documento com 1990',
+            'email' => 'outro@loja.com',
+            'document' => '39019901234',
+        ]);
+        $numbered = $this->seller([
+            'name' => 'Loja 1990',
+            'email' => 'loja1990@gmail.com',
+        ]);
+
+        $byExact = $this->actingAs($admin)->get('/plataforma/usuarios?q='.urlencode('ana@gmail.com'));
+        $byExact->assertOk();
+        $byExact->assertInertia(fn ($page) => $page
+            ->component('Platform/Users/Index')
+            ->has('users.data', 1)
+            ->where('users.data.0.id', $target->id)
+            ->where('users.data.0.email', 'ana@gmail.com')
+        );
+
+        $byDigits = $this->actingAs($admin)->get('/plataforma/usuarios?q='.urlencode('loja1990@gmail.com'));
+        $byDigits->assertOk();
+        $byDigits->assertInertia(fn ($page) => $page
+            ->component('Platform/Users/Index')
+            ->has('users.data', 1)
+            ->where('users.data.0.id', $numbered->id)
+            ->where('users.data.0.email', 'loja1990@gmail.com')
+        );
+    }
+
     public function test_feature_filter_and_api_pix_badge(): void
     {
         $admin = User::factory()->create(['role' => User::ROLE_PLATFORM_ADMIN]);
