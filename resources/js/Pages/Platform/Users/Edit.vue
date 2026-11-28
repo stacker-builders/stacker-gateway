@@ -1,6 +1,7 @@
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { Link, router, useForm, usePage } from '@inertiajs/vue3';
+import axios from 'axios';
 import LayoutPlatform from '@/Layouts/LayoutPlatform.vue';
 import Button from '@/components/ui/Button.vue';
 import FeeFixedInput from '@/components/ui/FeeFixedInput.vue';
@@ -241,7 +242,7 @@ watch(gatewayPrimary, (current) => {
 watch(() => form.errors, (errors) => {
     if (!errors || !Object.keys(errors).length) return;
     const has = (keys) => keys.some((key) => errors[key]);
-    if (has(['name', 'email', 'phone', 'password', 'account_status', 'birth_date', 'document', 'company_name', 'trade_name', 'legal_representative_cpf', 'address_zip', 'address_street', 'address_number', 'address_complement', 'address_neighborhood', 'address_city', 'address_state', 'monthly_revenue_range'])) setActiveTab('dados');
+    if (has(['name', 'email', 'phone', 'password', 'account_status', 'birth_date', 'document', 'company_name', 'trade_name', 'legal_representative_cpf', 'address_zip', 'address_street', 'address_number', 'address_complement', 'address_neighborhood', 'address_city', 'address_state', 'monthly_revenue_range', 'referred_by_user_id', 'totp_code'])) setActiveTab('dados');
     else if (has(['admin_blocked_amount', 'admin_block_until', 'admin_block_note', 'api_pix_mode', 'pixgo_mode', 'med_zero_enabled', 'api_pix_minimum_charge_brl', 'platform_minimum_charge_brl', 'cajupay_account_id', 'merchant_gateway_order'])) setActiveTab('financeiro');
     else if (has(['referral_commission_percent', 'merchant_fees', 'merchant_settlement_overrides'])) setActiveTab('taxas');
     else if (has(['integration_modes'])) setActiveTab('integracoes');
@@ -279,6 +280,100 @@ function formatCep(value) {
     if (digits.length <= 5) return digits;
     return `${digits.slice(0, 5)}-${digits.slice(5)}`;
 }
+
+const selectedReferrer = ref(null);
+const initialReferrerId = ref(null);
+const referrerQuery = ref('');
+const referrerResults = ref([]);
+const referrerSearchOpen = ref(false);
+const referrerSearching = ref(false);
+const referrerForce = ref(false);
+const referrerBlockedMessage = ref('');
+const referrerStepUpOpen = ref(false);
+const referrerStepUpLoading = ref(false);
+const referrerTotpCode = ref('');
+let referrerSearchTimer = null;
+
+const referralAttributionEnabled = computed(() => props.merchant.referral_attribution_enabled !== false);
+const referrerDirty = computed(() => {
+    const current = selectedReferrer.value?.id != null ? Number(selectedReferrer.value.id) : null;
+    const initial = initialReferrerId.value != null ? Number(initialReferrerId.value) : null;
+    return current !== initial;
+});
+
+function syncReferrerFromMerchant(merchant) {
+    const current = merchant?.referred_by;
+    initialReferrerId.value = current?.id != null ? Number(current.id) : null;
+    selectedReferrer.value = current
+        ? { id: Number(current.id), name: current.name, email: current.email, referred_at: current.referred_at || null }
+        : null;
+    referrerQuery.value = '';
+    referrerResults.value = [];
+    referrerSearchOpen.value = false;
+    referrerForce.value = false;
+    referrerBlockedMessage.value = '';
+}
+
+function formatReferrerDate(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleString('pt-BR');
+}
+
+function onReferrerInput(event) {
+    referrerBlockedMessage.value = '';
+    clearTimeout(referrerSearchTimer);
+    const term = String(event?.target?.value ?? referrerQuery.value).trim();
+    if (term.length < 2) {
+        referrerResults.value = [];
+        referrerSearchOpen.value = false;
+        return;
+    }
+    referrerSearchTimer = setTimeout(async () => {
+        referrerSearching.value = true;
+        try {
+            const { data } = await axios.get('/plataforma/usuarios/buscar-indicadores', {
+                params: { q: term, exclude: props.merchant.id },
+            });
+            referrerResults.value = Array.isArray(data?.sellers) ? data.sellers : [];
+            referrerSearchOpen.value = true;
+        } catch {
+            referrerResults.value = [];
+            referrerSearchOpen.value = false;
+        } finally {
+            referrerSearching.value = false;
+        }
+    }, 250);
+}
+
+function pickReferrer(seller) {
+    selectedReferrer.value = {
+        id: Number(seller.id),
+        name: seller.name,
+        email: seller.email,
+        referred_at: null,
+    };
+    referrerQuery.value = '';
+    referrerResults.value = [];
+    referrerSearchOpen.value = false;
+    referrerBlockedMessage.value = '';
+}
+
+function clearReferrer() {
+    selectedReferrer.value = null;
+    referrerQuery.value = '';
+    referrerResults.value = [];
+    referrerSearchOpen.value = false;
+    referrerBlockedMessage.value = '';
+}
+
+function closeReferrerStepUp() {
+    if (referrerStepUpLoading.value) return;
+    referrerStepUpOpen.value = false;
+}
+
+onUnmounted(() => clearTimeout(referrerSearchTimer));
 
 function initialize() {
     const merchant = props.merchant;
@@ -319,6 +414,7 @@ function initialize() {
         cajupay_account_id: merchant.cajupay_account_id != null ? String(merchant.cajupay_account_id) : '',
     });
     form.reset();
+    syncReferrerFromMerchant(merchant);
     syncGatewayPrimary();
 }
 onMounted(initialize);
@@ -407,6 +503,27 @@ function formatFee(block) {
     return `${percent.toLocaleString('pt-BR', { maximumFractionDigits: 4 })}%${fixed ? ` + ${formatBRL(fixed)}` : ''}`;
 }
 function submit() {
+    if (referralAttributionEnabled.value && referrerDirty.value && !platformTotpEnabled.value) {
+        referrerBlockedMessage.value = 'Ative o 2FA em Meu perfil para alterar o campo Indicado por.';
+        setActiveTab('dados');
+        return;
+    }
+    if (referralAttributionEnabled.value && referrerDirty.value) {
+        referrerTotpCode.value = '';
+        referrerStepUpOpen.value = true;
+        return;
+    }
+    putMerchant();
+}
+
+function confirmReferrerStepUp({ totp_code: totpCode }) {
+    if (referrerStepUpLoading.value) return;
+    referrerTotpCode.value = totpCode || '';
+    referrerStepUpLoading.value = true;
+    putMerchant();
+}
+
+function putMerchant() {
     flushFeeInputs();
     const order = {};
     for (const method of Object.keys(gatewayPrimary)) {
@@ -432,8 +549,20 @@ function submit() {
         }
         if (cajupayDirty.value) payload.cajupay_account_id = data.cajupay_account_id ? Number(data.cajupay_account_id) : null;
         else delete payload.cajupay_account_id;
+        if (referralAttributionEnabled.value && referrerDirty.value) {
+            payload.referred_by_user_id = selectedReferrer.value?.id != null ? Number(selectedReferrer.value.id) : null;
+            payload.referred_by_force = referrerForce.value;
+            payload.totp_code = referrerTotpCode.value || undefined;
+        }
         return payload;
-    }).put(`/plataforma/usuarios/${props.merchant.id}`, { preserveScroll: true });
+    }).put(`/plataforma/usuarios/${props.merchant.id}`, {
+        preserveScroll: true,
+        onFinish: () => {
+            referrerStepUpLoading.value = false;
+            referrerStepUpOpen.value = false;
+            referrerTotpCode.value = '';
+        },
+    });
 }
 </script>
 
@@ -497,6 +626,66 @@ function submit() {
                 <div><label class="text-sm font-medium">Status da conta</label><select v-model="form.account_status" class="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800"><option value="approved">Aprovado</option><option value="pending">Pendente</option><option value="rejected">Rejeitado</option><option value="suspended">Suspenso</option><option value="blocked">Bloqueado</option></select><p v-if="form.errors.account_status" class="mt-1 text-sm text-red-600">{{ form.errors.account_status }}</p></div>
                 <div><label class="text-sm font-medium">Nova senha (opcional)</label><input v-model="form.password" type="password" minlength="8" class="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800" /><p v-if="form.errors.password" class="mt-1 text-sm text-red-600">{{ form.errors.password }}</p></div>
                 <div><label class="text-sm font-medium">Confirmar senha</label><input v-model="form.password_confirmation" type="password" minlength="8" class="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800" /></div>
+            </section>
+
+            <section
+                v-if="referralAttributionEnabled"
+                class="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-700 dark:bg-zinc-900"
+            >
+                <h2 class="font-semibold">Indicado por</h2>
+                <p class="mt-1 text-xs text-zinc-500">
+                    Use quando esta conta não veio de um convite. A alteração deste campo só é gravada com o código 2FA, para evitar troca acidental.
+                </p>
+                <template v-if="platformTotpEnabled">
+                    <div v-if="selectedReferrer" class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-200 px-3 py-2 dark:border-zinc-700">
+                        <div>
+                            <p class="text-sm font-medium text-zinc-900 dark:text-white">{{ selectedReferrer.name }}</p>
+                            <p class="text-xs text-zinc-500">{{ selectedReferrer.email }}</p>
+                            <p v-if="selectedReferrer.referred_at && !referrerDirty" class="text-xs text-zinc-500">Desde {{ formatReferrerDate(selectedReferrer.referred_at) }}</p>
+                        </div>
+                        <Button type="button" variant="secondary" @click="clearReferrer">Remover</Button>
+                    </div>
+                    <div v-else class="relative mt-4">
+                        <label class="text-sm font-medium">Buscar infoprodutor</label>
+                        <input
+                            v-model="referrerQuery"
+                            type="search"
+                            autocomplete="off"
+                            placeholder="Nome, e-mail ou código"
+                            class="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800"
+                            @input="onReferrerInput"
+                            @keydown.enter.prevent
+                        />
+                        <p v-if="referrerSearching" class="mt-1 text-xs text-zinc-500">Buscando…</p>
+                        <ul
+                            v-if="referrerSearchOpen && referrerResults.length"
+                            class="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
+                        >
+                            <li v-for="seller in referrerResults" :key="seller.id">
+                                <button
+                                    type="button"
+                                    class="flex w-full flex-col px-3 py-2 text-left text-sm hover:bg-zinc-50 dark:hover:bg-zinc-800"
+                                    @click="pickReferrer(seller)"
+                                >
+                                    <span class="font-medium text-zinc-900 dark:text-white">{{ seller.name }}</span>
+                                    <span class="text-xs text-zinc-500">{{ seller.email }}</span>
+                                </button>
+                            </li>
+                        </ul>
+                        <p v-else-if="referrerSearchOpen && !referrerSearching" class="mt-1 text-xs text-zinc-500">Nenhum infoprodutor encontrado.</p>
+                    </div>
+                    <label v-if="initialReferrerId && referrerDirty" class="mt-3 flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300">
+                        <input v-model="referrerForce" type="checkbox" class="rounded" />
+                        Confirmar troca mesmo se já houver comissões de indicação
+                    </label>
+                </template>
+                <p v-else class="mt-3 text-sm text-amber-800 dark:text-amber-200">
+                    Ative o 2FA em Meu perfil para definir ou trocar o indicado por.
+                    <template v-if="selectedReferrer"> Atual: {{ selectedReferrer.name }} ({{ selectedReferrer.email }}).</template>
+                    <template v-else> Esta conta ainda não tem indicação.</template>
+                </p>
+                <p v-if="referrerBlockedMessage" class="mt-2 text-sm text-red-600">{{ referrerBlockedMessage }}</p>
+                <p v-if="form.errors.referred_by_user_id" class="mt-2 text-sm text-red-600">{{ form.errors.referred_by_user_id }}</p>
             </section>
 
             <section class="grid gap-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:grid-cols-2 dark:border-zinc-700 dark:bg-zinc-900">
@@ -756,6 +945,17 @@ function submit() {
             :confirm-disabled="barrierMissing"
             @close="closeResetTotp"
             @confirm="submitResetTotp"
+        />
+        <PlatformStepUpModal
+            :open="referrerStepUpOpen"
+            title="Confirmar indicado por"
+            description="Informe o código 2FA para gravar a indicação. O PIN de operação não autoriza esta alteração."
+            confirm-label="Salvar indicação"
+            :loading="referrerStepUpLoading"
+            :require-totp="true"
+            :require-pin="false"
+            @close="closeReferrerStepUp"
+            @confirm="confirmReferrerStepUp"
         />
     </div>
 </template>

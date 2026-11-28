@@ -28,6 +28,7 @@ use App\Services\Platform\MerchantRevenueBreakdownService;
 use App\Services\Platform\PlatformTotpService;
 use App\Services\PlatformAdminDeletionService;
 use App\Services\PlatformAuditService;
+use App\Services\ReferralAttributionService;
 use App\Services\SalesAchievementsService;
 use App\Services\Withdrawal\WithdrawalPolicyService;
 use App\Support\KycEnforcement;
@@ -322,6 +323,45 @@ class UsersController extends Controller
         return back()->with('success', 'Conta aprovada para vender. O saque continua exigindo KYC aprovado.');
     }
 
+    public function searchReferrers(Request $request): JsonResponse
+    {
+        abort_unless($request->user()?->canAccessPlatformPanel(), 403);
+
+        $term = trim((string) $request->query('q', ''));
+        if (mb_strlen($term) < 2) {
+            return response()->json(['sellers' => []]);
+        }
+
+        $exclude = (int) $request->query('exclude', 0);
+        $like = '%'.addcslashes($term, '%_\\').'%';
+
+        $sellers = User::query()
+            ->where('role', User::ROLE_INFOPRODUTOR)
+            ->when($exclude > 0, fn ($query) => $query->where('id', '!=', $exclude))
+            ->where(function ($query) use ($like, $term) {
+                $query->where('name', 'like', $like)
+                    ->orWhere('email', 'like', $like);
+                if (ctype_digit($term)) {
+                    $query->orWhere('id', (int) $term);
+                }
+                if (Schema::hasColumn('users', 'referral_code')) {
+                    $query->orWhere('referral_code', 'like', $like);
+                }
+            })
+            ->orderBy('name')
+            ->limit(15)
+            ->get(['id', 'name', 'email'])
+            ->map(fn (User $seller) => [
+                'id' => $seller->id,
+                'name' => $seller->name,
+                'email' => $seller->email,
+            ])
+            ->values()
+            ->all();
+
+        return response()->json(['sellers' => $sellers]);
+    }
+
     public function edit(User $user): Response
     {
         Gate::authorize('manageMerchantForPlatform', $user);
@@ -387,6 +427,8 @@ class UsersController extends Controller
             'referral_commission_percent' => Schema::hasColumn('users', 'referral_commission_percent')
                 ? ($user->referral_commission_percent !== null ? (float) $user->referral_commission_percent : null)
                 : null,
+            'referral_attribution_enabled' => Schema::hasColumn('users', 'referred_by_user_id'),
+            'referred_by' => $this->referredByPayload($user),
             'created_at' => $user->created_at?->toIso8601String(),
         ];
 
@@ -919,6 +961,9 @@ class UsersController extends Controller
     {
         Gate::authorize('manageMerchantForPlatform', $user);
 
+        if ($request->exists('referred_by_user_id') && $request->input('referred_by_user_id') === '') {
+            $request->merge(['referred_by_user_id' => null]);
+        }
         if ($request->filled('address_zip')) {
             $request->merge([
                 'address_zip' => BrazilianDocuments::digits((string) $request->input('address_zip')),
@@ -966,6 +1011,9 @@ class UsersController extends Controller
             'use_platform_platform_minimum' => ['nullable', 'boolean'],
             'cajupay_account_id' => ['nullable', 'integer', 'exists:cajupay_accounts,id'],
             'referral_commission_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'referred_by_user_id' => ['nullable', 'integer', 'exists:users,id'],
+            'referred_by_force' => ['nullable', 'boolean'],
+            'totp_code' => ['nullable', 'string', 'max:16'],
         ], [
             'password.confirmed' => 'A confirmação da senha não confere.',
             'birth_date.before' => 'É necessário ter pelo menos 18 anos.',
@@ -1055,6 +1103,8 @@ class UsersController extends Controller
             }
             $user->cajupay_account_id = $accountId;
         }
+
+        $this->applyReferredByChange($request, $user);
 
         $user->save();
 
@@ -1207,6 +1257,71 @@ class UsersController extends Controller
         return redirect()
             ->route('plataforma.usuarios.show', $user)
             ->with('success', 'Infoprodutor atualizado.');
+    }
+
+    /**
+     * @return array{id: int, name: string, email: string, referred_at: string|null}|null
+     */
+    private function referredByPayload(User $user): ?array
+    {
+        if (! Schema::hasColumn('users', 'referred_by_user_id') || ! $user->referred_by_user_id) {
+            return null;
+        }
+
+        $referrer = User::query()->find($user->referred_by_user_id);
+        if ($referrer === null) {
+            return null;
+        }
+
+        return [
+            'id' => $referrer->id,
+            'name' => $referrer->name,
+            'email' => $referrer->email,
+            'referred_at' => $user->referred_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * Só grava "Indicado por" quando o valor muda, e somente com 2FA do admin.
+     * PIN de operação não substitui o 2FA neste campo.
+     */
+    private function applyReferredByChange(Request $request, User $user): void
+    {
+        if (! $request->exists('referred_by_user_id') || ! Schema::hasColumn('users', 'referred_by_user_id')) {
+            return;
+        }
+
+        $raw = $request->input('referred_by_user_id');
+        $incomingId = ($raw === null || $raw === '') ? null : (int) $raw;
+        $currentId = $user->referred_by_user_id ? (int) $user->referred_by_user_id : null;
+
+        if ($incomingId === $currentId) {
+            return;
+        }
+
+        $actor = $request->user();
+        if ($actor === null || ! PlatformTotpService::isEnabledFor($actor)) {
+            throw ValidationException::withMessages([
+                'referred_by_user_id' => 'Ative o 2FA em Meu perfil para alterar o campo Indicado por.',
+            ]);
+        }
+
+        $this->assertValidTotp($request, $actor);
+
+        $target = User::query()->findOrFail($user->id);
+        ReferralAttributionService::assignReferrer(
+            $target,
+            $incomingId,
+            $request->boolean('referred_by_force')
+        );
+        $user->referred_by_user_id = $target->referred_by_user_id;
+        $user->referred_at = $target->referred_at;
+
+        PlatformAuditService::log('platform.merchant.referred_by', [
+            'user_id' => $user->id,
+            'from' => $currentId,
+            'to' => $incomingId,
+        ], $request);
     }
 
     /**

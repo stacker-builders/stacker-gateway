@@ -467,6 +467,9 @@ Route::prefix('plataforma')->name('plataforma.')->group(function () {
                 ->middleware('throttle:5,1')
                 ->name('bulk-destroy');
             Route::get('/aguardando-aprovacao', [\App\Http\Controllers\Platform\UsersController::class, 'pendingApproval'])->name('pending-approval');
+            Route::get('/buscar-indicadores', [\App\Http\Controllers\Platform\UsersController::class, 'searchReferrers'])
+                ->middleware('throttle:60,1')
+                ->name('search-referrers');
             Route::post('/{user}/aprovacao-basica', [\App\Http\Controllers\Platform\UsersController::class, 'approveBasic'])
                 ->middleware('throttle:30,1')
                 ->name('basic-approve');
