@@ -39,7 +39,7 @@ class AcquirerWalletBalanceService
      *     nome: string,
      *     conta: string|null,
      *     image: string|null,
-     *     status: 'ok'|'error'|'inactive'|'unsupported',
+     *     status: 'ok'|'error',
      *     available: float|null,
      *     currency: string,
      *     error: string|null
@@ -55,13 +55,7 @@ class AcquirerWalletBalanceService
             }
 
             if ($slug === 'cajupay') {
-                $targets = $this->cajupayTargets();
-                if ($targets === []) {
-                    $rows[] = $this->staticRow($slug, 'inactive');
-
-                    continue;
-                }
-                foreach ($targets as $target) {
+                foreach ($this->cajupayTargets() as $target) {
                     $rows[] = $this->cachedRow($target);
                 }
 
@@ -71,8 +65,6 @@ class AcquirerWalletBalanceService
             $credential = $this->platformCredential($slug);
             $creds = $credential !== null ? $credential->getDecryptedCredentials() : [];
             if ($credential === null || ! $this->hasUsableCredentials($slug, $creds)) {
-                $rows[] = $this->staticRow($slug, 'inactive');
-
                 continue;
             }
 
@@ -108,7 +100,7 @@ class AcquirerWalletBalanceService
      *     nome: string,
      *     conta: string|null,
      *     image: string|null,
-     *     status: 'ok'|'error'|'inactive'|'unsupported',
+     *     status: 'ok'|'error',
      *     available: float|null,
      *     currency: string,
      *     error: string|null
@@ -230,34 +222,6 @@ class AcquirerWalletBalanceService
             'cache_key' => 'acquirer-wallet:v1:cajupay:credential:'.$credential->id,
             'fetch' => fn (): float => $this->fetchCajuPay($creds),
         ]];
-    }
-
-    /**
-     * @return array{
-     *     id: string,
-     *     slug: string,
-     *     nome: string,
-     *     conta: string|null,
-     *     image: string|null,
-     *     status: 'inactive'|'unsupported',
-     *     available: float|null,
-     *     currency: string,
-     *     error: string|null
-     * }
-     */
-    private function staticRow(string $slug, string $status): array
-    {
-        return [
-            'id' => $slug.':'.$status,
-            'slug' => $slug,
-            'nome' => $this->gatewayName($slug),
-            'conta' => null,
-            'image' => $this->gatewayImage($slug),
-            'status' => $status,
-            'available' => null,
-            'currency' => 'BRL',
-            'error' => null,
-        ];
     }
 
     /**
