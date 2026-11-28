@@ -1540,6 +1540,12 @@ class UsersController extends Controller
      */
     private function applyInfoprodutorSearch($usersQuery, string $search): void
     {
+        if (str_contains($search, '@')) {
+            $this->applyInfoprodutorEmailSearch($usersQuery, $search);
+
+            return;
+        }
+
         $like = '%'.$this->escapeLike($search).'%';
         $folded = '%'.$this->escapeLike(mb_strtolower($search, 'UTF-8')).'%';
         $digits = BrazilianDocumentDigits::onlyDigits($search);
@@ -1572,6 +1578,25 @@ class UsersController extends Controller
                 $q->orWhere('users.id', $id)->orWhere('users.tenant_id', $id);
             }
         });
+    }
+
+    /**
+     * E-mail completo casa só com a coluna de e-mail, sem LIKE.
+     * '%ana@gmail.com%' também encontraria juliana@gmail.com, e os dígitos do
+     * endereço bateriam no CPF/CNPJ de outras contas.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder<User>  $usersQuery
+     */
+    private function applyInfoprodutorEmailSearch($usersQuery, string $search): void
+    {
+        $normalized = NormalizedEmail::normalize($search);
+        if (filter_var($normalized, FILTER_VALIDATE_EMAIL)) {
+            $usersQuery->whereRaw('LOWER(users.email) = ?', [$normalized]);
+
+            return;
+        }
+
+        $usersQuery->whereRaw('LOWER(users.email) LIKE ?', ['%'.$this->escapeLike($normalized).'%']);
     }
 
     private function escapeLike(string $value): string
