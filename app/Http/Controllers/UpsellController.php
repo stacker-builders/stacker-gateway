@@ -233,7 +233,9 @@ class UpsellController extends Controller
             'redirect_label' => $redirectLabel,
             'subtitle' => $subtitle,
             'show_button' => $showButton,
-            'conversion_pixels' => $purchaseConfirmed ? $conversionPixels : Product::defaultConversionPixels(),
+            'conversion_pixels' => AffiliateConversionPixels::forBrowser(
+                $purchaseConfirmed ? $conversionPixels : Product::defaultConversionPixels()
+            ),
             'order_id' => $orderId > 0 ? $orderId : null,
             'order_amount' => $purchaseConfirmed ? $orderAmount : 0,
             'order_status' => $orderStatus,
@@ -364,7 +366,7 @@ class UpsellController extends Controller
             'appearance' => $appearance,
             'page' => $page,
             'config' => $config,
-            'conversion_pixels' => $conversionPixels,
+            'conversion_pixels' => AffiliateConversionPixels::forBrowser($conversionPixels),
         ]);
     }
 
@@ -440,7 +442,7 @@ class UpsellController extends Controller
             'appearance' => $appearance,
             'page' => $page,
             'config' => $config,
-            'conversion_pixels' => $conversionPixels,
+            'conversion_pixels' => AffiliateConversionPixels::forBrowser($conversionPixels),
         ]);
     }
 

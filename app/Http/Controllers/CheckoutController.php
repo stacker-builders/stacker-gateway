@@ -405,7 +405,8 @@ class CheckoutController extends Controller
         })->values()->all();
 
         $affiliateRef = (string) $request->query('ref', '');
-        $payload['conversion_pixels'] = AffiliateConversionPixels::forProductAndRef($product, $affiliateRef);
+        $conversionPixels = AffiliateConversionPixels::forProductAndRef($product, $affiliateRef);
+        $payload['conversion_pixels'] = AffiliateConversionPixels::forBrowser($conversionPixels);
 
         $isBuilderPreview = $request->query('preview') === '1';
         $sessionToken = Str::uuid()->toString();
@@ -455,7 +456,7 @@ class CheckoutController extends Controller
                 app(MetaTrackingService::class)->queueCheckoutLandingEvents(
                     $checkoutSession,
                     $product,
-                    $payload['conversion_pixels'],
+                    $conversionPixels,
                     (float) $resolved['amount'],
                     (string) ($resolved['currency'] ?? 'BRL'),
                     $request->fullUrl(),
@@ -2303,7 +2304,7 @@ class CheckoutController extends Controller
             'meta_contents' => $this->metaCheckoutContents($order),
             'created_at' => $createdAt,
             'expiry_seconds' => self::PIX_EXPIRY_SECONDS,
-            'conversion_pixels' => $conversionPixels,
+            'conversion_pixels' => AffiliateConversionPixels::forBrowser($conversionPixels),
         ]);
     }
 
@@ -2423,7 +2424,7 @@ class CheckoutController extends Controller
             'created_at' => (int) ($stored['created_at'] ?? time()),
             'expiry_seconds' => 1800,
             'status' => $order->status,
-            'conversion_pixels' => $conversionPixels,
+            'conversion_pixels' => AffiliateConversionPixels::forBrowser($conversionPixels),
         ]);
     }
 
@@ -2477,7 +2478,7 @@ class CheckoutController extends Controller
             'customer_phone' => $stored['customer_phone'] ?? null,
             'tenant_id' => $order->tenant_id,
             'meta_contents' => $this->metaCheckoutContents($order),
-            'conversion_pixels' => $conversionPixels,
+            'conversion_pixels' => AffiliateConversionPixels::forBrowser($conversionPixels),
         ]);
     }
 
