@@ -502,7 +502,7 @@ class Product extends Model
     }
 
     /**
-     * Meta/TikTok pixel IDs: apenas dígitos (aceita colar "ID: 1234567890").
+     * Pixel ID do Meta: apenas dígitos (aceita colar "ID: 1234567890").
      */
     public static function normalizePixelIdString(string $raw): string
     {
@@ -510,6 +510,17 @@ class Product extends Model
         $len = strlen($digits);
 
         return ($len >= 5 && $len <= 20) ? $digits : '';
+    }
+
+    /**
+     * Pixel ID do TikTok: letras e números (aceita colar um rótulo junto do código).
+     */
+    public static function normalizeTiktokPixelIdString(string $raw): string
+    {
+        $id = preg_replace('/[^A-Za-z0-9_-]/', '', trim($raw)) ?? '';
+        $len = strlen($id);
+
+        return ($len >= 5 && $len <= 64) ? $id : '';
     }
 
     /**
@@ -543,7 +554,7 @@ class Product extends Model
                 }
 
                 if ($platform === 'meta' || $platform === 'tiktok') {
-                    $pixelId = static::normalizePixelIdString(trim((string) ($e['pixel_id'] ?? '')));
+                    $pixelId = static::normalizedPixelIdForPlatform($platform, (string) ($e['pixel_id'] ?? ''));
                     if ($pixelId === '') {
                         continue;
                     }
@@ -587,7 +598,7 @@ class Product extends Model
             $id = Str::uuid()->toString();
 
             if ($platform === 'meta' || $platform === 'tiktok') {
-                $pixelId = static::normalizePixelIdString(trim((string) ($block['pixel_id'] ?? '')));
+                $pixelId = static::normalizedPixelIdForPlatform($platform, (string) ($block['pixel_id'] ?? ''));
                 $accessToken = trim((string) ($block['access_token'] ?? ''));
                 if ($pixelId !== '' || $accessToken !== '') {
                     $row = [
@@ -624,6 +635,15 @@ class Product extends Model
             'enabled' => $enabled,
             'entries' => array_values($entries),
         ];
+    }
+
+    private static function normalizedPixelIdForPlatform(string $platform, string $raw): string
+    {
+        if ($platform === 'tiktok') {
+            return static::normalizeTiktokPixelIdString($raw);
+        }
+
+        return static::normalizePixelIdString($raw);
     }
 
     public function getConversionPixelsAttribute(mixed $value): array

@@ -80,4 +80,38 @@ class AffiliateConversionPixels
 
         return array_replace_recursive($defaults, $raw);
     }
+
+    /**
+     * Cópia para a página pública. O navegador só precisa do ID do pixel;
+     * o access token da API de Conversões fica no servidor.
+     *
+     * @param  array<string, mixed>  $pixels
+     * @return array<string, mixed>
+     */
+    public static function forBrowser(array $pixels): array
+    {
+        foreach (['meta', 'tiktok'] as $platform) {
+            if (! isset($pixels[$platform]) || ! is_array($pixels[$platform])) {
+                continue;
+            }
+
+            unset($pixels[$platform]['access_token']);
+            $entries = $pixels[$platform]['entries'] ?? null;
+            if (! is_array($entries)) {
+                continue;
+            }
+
+            foreach ($entries as $index => $entry) {
+                if (! is_array($entry)) {
+                    continue;
+                }
+                unset($entry['access_token']);
+                $entries[$index] = $entry;
+            }
+
+            $pixels[$platform]['entries'] = $entries;
+        }
+
+        return $pixels;
+    }
 }
