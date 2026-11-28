@@ -6,6 +6,7 @@ use App\Models\Product;
 use App\Models\ProductAffiliateEnrollment;
 use App\Services\StorageService;
 use App\Support\AffiliateCheckoutLinks;
+use App\Support\ExternalSalesPageLinks;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -28,6 +29,7 @@ class AffiliateProductPanelController extends Controller
                 $q->select([
                     'id', 'tenant_id', 'name', 'slug', 'type', 'billing_type', 'price', 'currency',
                     'is_active', 'image', 'checkout_slug',
+                    'external_sales_page_enabled', 'external_sales_page_url',
                 ]);
             }])
             ->orderByRaw("case status when 'approved' then 0 when 'pending' then 1 else 2 end")
@@ -71,6 +73,7 @@ class AffiliateProductPanelController extends Controller
                 'image_url' => $imageUrl,
                 'checkout_slug' => $p->checkout_slug,
                 'affiliate_link' => $link,
+                'external_sales_link' => ExternalSalesPageLinks::withRef($p, (string) ($e->public_ref ?? '')),
                 'public_ref' => $e->public_ref,
             ];
         }
@@ -111,6 +114,7 @@ class AffiliateProductPanelController extends Controller
                 'id' => $enrollment->id,
                 'public_ref' => $enrollment->public_ref,
                 'affiliate_link' => $affiliateLink,
+                'external_sales_link' => ExternalSalesPageLinks::withRef($produto, (string) ($enrollment->public_ref ?? '')),
                 'offer_links' => $offerLinks,
                 'conversion_pixels' => $enrollment->conversion_pixels ?? Product::defaultConversionPixels(),
             ],

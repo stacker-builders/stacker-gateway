@@ -366,6 +366,15 @@ function copyLink(url) {
                                     {{ t('common.copy', 'Copiar') }}
                                 </Button>
                             </div>
+                            <template v-if="selected.enrollment.external_sales_link">
+                                <p class="pt-2 text-sm font-medium text-zinc-800 dark:text-zinc-200">Página de vendas externa</p>
+                                <div class="flex flex-wrap gap-2">
+                                    <code class="max-w-full flex-1 truncate rounded bg-zinc-100 px-2 py-1 text-xs dark:bg-zinc-800">{{ selected.enrollment.external_sales_link }}</code>
+                                    <Button type="button" size="sm" variant="outline" @click="copyLink(selected.enrollment.external_sales_link)">
+                                        {{ t('common.copy', 'Copiar') }}
+                                    </Button>
+                                </div>
+                            </template>
                         </div>
                     </div>
                     <div class="border-t border-zinc-200 p-4 dark:border-zinc-700">

@@ -7,6 +7,7 @@ use App\Models\ProductAffiliateEnrollment;
 use App\Models\User;
 use App\Services\AffiliateEnrollmentService;
 use App\Services\StorageService;
+use App\Support\ExternalSalesPageLinks;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -137,6 +138,7 @@ class AffiliateShowcaseController extends Controller
                 'affiliate_link' => $enrollment->public_ref && $checkoutUrl
                     ? $checkoutUrl.(str_contains($checkoutUrl, '?') ? '&' : '?').'ref='.urlencode($enrollment->public_ref)
                     : null,
+                'external_sales_link' => ExternalSalesPageLinks::withRef($p, (string) ($enrollment->public_ref ?? '')),
             ] : null,
         ];
     }

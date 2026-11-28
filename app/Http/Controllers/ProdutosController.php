@@ -35,6 +35,7 @@ use App\Services\TeamAccessService;
 use App\Services\Telegram\TelegramPolicy;
 use App\Services\Telegram\TelegramProductDeliveryService;
 use App\Support\CardInstallments;
+use App\Support\ExternalSalesPageLinks;
 use App\Support\EmailLogoImage;
 use App\Support\HtmlSanitizer;
 use App\Support\MarketplaceSettings;
@@ -648,6 +649,9 @@ class ProdutosController extends Controller
             $produto->ensureAffiliateInviteToken();
         }
         $produtoArray['affiliate_join_url'] = $produto->affiliate_enabled ? $produto->affiliateJoinUrl() : null;
+        $produtoArray['external_sales_page_enabled'] = (bool) $produto->external_sales_page_enabled;
+        $produtoArray['external_sales_page_url'] = $produto->external_sales_page_url;
+        $produtoArray['external_sales_script'] = ExternalSalesPageLinks::scriptTag($produto);
 
         $produtoArray['refund_policy_days'] = $produto->refund_policy_days !== null
             ? (int) $produto->refund_policy_days
@@ -659,7 +663,7 @@ class ProdutosController extends Controller
             ->orderByRaw("case status when 'pending' then 0 when 'approved' then 1 when 'rejected' then 2 when 'revoked' then 3 else 4 end")
             ->orderByDesc('updated_at')
             ->get()
-            ->map(function (ProductAffiliateEnrollment $e) use ($checkoutBaseUrl) {
+            ->map(function (ProductAffiliateEnrollment $e) use ($checkoutBaseUrl, $produto) {
                 $link = $e->public_ref && $checkoutBaseUrl
                     ? $checkoutBaseUrl.(str_contains($checkoutBaseUrl, '?') ? '&' : '?').'ref='.urlencode($e->public_ref)
                     : null;
@@ -670,6 +674,7 @@ class ProdutosController extends Controller
                     'status' => $e->status,
                     'public_ref' => $e->public_ref,
                     'affiliate_link' => $link,
+                    'external_sales_link' => ExternalSalesPageLinks::withRef($produto, (string) ($e->public_ref ?? '')),
                     'affiliate_name' => $e->affiliate?->name,
                     'affiliate_email' => $e->affiliate?->email,
                     'created_at' => $e->created_at?->toIso8601String(),

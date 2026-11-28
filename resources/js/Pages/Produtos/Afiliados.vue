@@ -124,6 +124,16 @@ function isApproved(row) {
                             <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
                             {{ t('products.affiliate_open_checkout', 'Abrir checkout') }}
                         </a>
+                        <a
+                            v-if="isApproved(row) && row.external_sales_link"
+                            :href="row.external_sales_link"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-600 dark:text-zinc-300 dark:hover:bg-zinc-700"
+                        >
+                            <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
+                            Página de vendas
+                        </a>
                         <p v-else-if="isApproved(row) && !row.affiliate_link" class="text-xs text-amber-700 dark:text-amber-200">
                             {{ t('products.affiliate_no_link', 'Link indisponível.') }}
                         </p>

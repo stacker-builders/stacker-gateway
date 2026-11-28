@@ -167,6 +167,25 @@ function linkCopyKey(link) {
             </div>
             <div class="space-y-4 p-6">
                 <div
+                    v-if="enrollment.external_sales_link"
+                    class="rounded-xl border border-zinc-200 bg-zinc-50/60 p-4 dark:border-zinc-700 dark:bg-zinc-900/40"
+                >
+                    <p class="text-sm font-medium text-zinc-900 dark:text-white">Página de vendas externa</p>
+                    <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                        Use este link quando a divulgação for na página do produtor. O checkout direto continua abaixo.
+                    </p>
+                    <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <code class="min-w-0 flex-1 truncate rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-800 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200">
+                            {{ enrollment.external_sales_link }}
+                        </code>
+                        <Button type="button" variant="outline" class="shrink-0 gap-2" @click="copyAffiliateLink(enrollment.external_sales_link, 'external-page')">
+                            <Check v-if="copiedKey === 'external-page'" class="h-4 w-4 text-emerald-600" aria-hidden="true" />
+                            <Copy v-else class="h-4 w-4" aria-hidden="true" />
+                            {{ copiedKey === 'external-page' ? t('common.copied', 'Copiado') : t('products.affiliate_copy_link', 'Copiar link') }}
+                        </Button>
+                    </div>
+                </div>
+                <div
                     v-for="link in offerLinks"
                     :key="linkCopyKey(link)"
                     class="rounded-xl border border-zinc-200 bg-zinc-50/60 p-4 dark:border-zinc-700 dark:bg-zinc-900/40"

@@ -117,6 +117,8 @@ class SellerActivityLogService
 
     public const PRODUCT_UPDATED = 'product.updated';
 
+    public const EXTERNAL_SALES_PAGE_UPDATED = 'product.external_sales_page.updated';
+
     public const PRODUCT_DELETED = 'product.deleted';
 
     public const PRODUCT_DUPLICATED = 'product.duplicated';
@@ -311,6 +313,7 @@ class SellerActivityLogService
         self::PJ_CONVERSION_CANCELLED => ['group' => self::GROUP_KYC, 'label' => 'Cancelou migração para CNPJ'],
         self::PRODUCT_CREATED => ['group' => self::GROUP_PRODUCT, 'label' => 'Criou produto'],
         self::PRODUCT_UPDATED => ['group' => self::GROUP_PRODUCT, 'label' => 'Atualizou produto'],
+        self::EXTERNAL_SALES_PAGE_UPDATED => ['group' => self::GROUP_PRODUCT, 'label' => 'Atualizou a página de vendas externa'],
         self::PRODUCT_DELETED => ['group' => self::GROUP_PRODUCT, 'label' => 'Excluiu produto'],
         self::PRODUCT_DUPLICATED => ['group' => self::GROUP_PRODUCT, 'label' => 'Duplicou produto'],
         self::PRODUCT_RESUBMITTED => ['group' => self::GROUP_PRODUCT, 'label' => 'Reenviou produto para análise'],
@@ -567,7 +570,7 @@ class SellerActivityLogService
             self::TEAM_ROLE_CREATED, self::TEAM_ROLE_UPDATED, self::TEAM_ROLE_DELETED => $label.self::namedSuffix($metadata, 'name'),
             self::TEAM_MEMBER_CREATED, self::TEAM_MEMBER_UPDATED, self::TEAM_MEMBER_DELETED => $label.self::namedSuffix($metadata, 'email'),
             self::API_KEY_CREATED, self::API_KEY_UPDATED, self::API_KEY_ROTATED, self::API_KEY_DELETED => $label.self::namedSuffix($metadata, 'name'),
-            self::PRODUCT_CREATED, self::PRODUCT_UPDATED, self::PRODUCT_DELETED, self::PRODUCT_DUPLICATED, self::PRODUCT_RESUBMITTED,
+            self::PRODUCT_CREATED, self::PRODUCT_UPDATED, self::EXTERNAL_SALES_PAGE_UPDATED, self::PRODUCT_DELETED, self::PRODUCT_DUPLICATED, self::PRODUCT_RESUBMITTED,
             self::PRODUCT_OFFER_CREATED, self::PRODUCT_OFFER_UPDATED, self::PRODUCT_OFFER_DELETED,
             self::COUPON_CREATED, self::COUPON_UPDATED, self::COUPON_DELETED,
             self::SHIPPING_STORE_CREATED, self::SHIPPING_STORE_UPDATED, self::SHIPPING_STORE_DELETED,

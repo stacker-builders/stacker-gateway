@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Product;
+use App\Support\ExternalSalesPageLinks;
 use App\Models\ProductAffiliateEnrollment;
 use App\Models\User;
 use App\Services\AffiliateEnrollmentService;
@@ -83,6 +84,7 @@ class AffiliateJoinController extends Controller
                 'status' => $enrollment->status,
                 'public_ref' => $enrollment->public_ref,
                 'affiliate_link' => $affiliateLink,
+                'external_sales_link' => ExternalSalesPageLinks::withRef($product, (string) ($enrollment->public_ref ?? '')),
             ] : null,
         ]);
     }
