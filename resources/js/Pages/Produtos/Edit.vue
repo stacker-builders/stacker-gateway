@@ -411,6 +411,27 @@ function submitAffiliateSettings() {
     affiliateForm.put(`/produtos/${props.produto.id}/affiliate-settings?tab=afiliados`, { preserveScroll: true });
 }
 
+const externalSalesForm = useForm({
+    external_sales_page_enabled: Boolean(props.produto.external_sales_page_enabled),
+    external_sales_page_url: props.produto.external_sales_page_url ?? '',
+});
+
+function submitExternalSalesPage() {
+    externalSalesForm.put(`/produtos/${props.produto.id}/external-sales-page?tab=links`, { preserveScroll: true });
+}
+
+function copyExternalSalesText(text, key) {
+    if (!text) return;
+    copyToClipboard(text).then((ok) => {
+        if (ok) {
+            copiedSlug.value = key;
+            setTimeout(() => {
+                if (copiedSlug.value === key) copiedSlug.value = null;
+            }, 2000);
+        }
+    });
+}
+
 function copyAffiliateLink(url) {
     if (!url) return;
     copyToClipboard(url).then((ok) => {
@@ -3344,6 +3365,64 @@ function submit() {
                     </div>
                 </div>
 
+                <form class="mt-6 rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-700 dark:bg-zinc-800" @submit.prevent="submitExternalSalesPage">
+                    <h3 class="text-base font-semibold text-zinc-900 dark:text-white">Página de vendas externa</h3>
+                    <p class="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+                        Use quando a divulgação acontece em uma página fora da plataforma, com ou sem afiliados. O link direto do checkout, logo abaixo, continua disponível.
+                    </p>
+                    <div class="mt-5 space-y-4">
+                        <Toggle
+                            v-model="externalSalesForm.external_sales_page_enabled"
+                            label="Habilitar página de vendas externa"
+                        />
+                        <div>
+                            <label class="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300" for="external-sales-page-url">URL da página</label>
+                            <input
+                                id="external-sales-page-url"
+                                v-model="externalSalesForm.external_sales_page_url"
+                                type="url"
+                                placeholder="https://..."
+                                class="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-900 dark:text-white"
+                            />
+                            <p v-if="externalSalesForm.errors.external_sales_page_url" class="mt-1 text-sm text-red-600">
+                                {{ externalSalesForm.errors.external_sales_page_url }}
+                            </p>
+                        </div>
+                        <div v-if="props.produto.external_sales_page_enabled && props.produto.external_sales_page_url" class="rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-700 dark:bg-zinc-900/40">
+                            <p class="text-xs font-medium text-zinc-700 dark:text-zinc-300">Link da página para o tráfego do infoprodutor</p>
+                            <div class="mt-2 flex flex-wrap items-center gap-2">
+                                <span class="max-w-[min(100%,32rem)] truncate font-mono text-xs text-zinc-600 dark:text-zinc-400">{{ props.produto.external_sales_page_url }}</span>
+                                <Button type="button" size="sm" variant="outline" @click="copyExternalSalesText(props.produto.external_sales_page_url, 'external-page')">
+                                    {{ copiedSlug === 'external-page' ? 'Copiado' : 'Copiar link' }}
+                                </Button>
+                            </div>
+                        </div>
+                        <div v-if="props.produto.external_sales_script" class="space-y-3">
+                            <div class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100">
+                                O script precisa estar instalado na página. Sem ele, o ref e os UTMs da visita não seguem até o checkout e a venda pode ficar sem atribuição.
+                            </div>
+                            <div>
+                                <p class="text-sm font-medium text-zinc-800 dark:text-zinc-200">Script de integração</p>
+                                <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                                    Cole antes de fechar o body. Os botões de compra precisam ser links para o checkout deste produto. O script só completa esses links, do domínio desta instalação.
+                                </p>
+                                <pre class="mt-2 overflow-x-auto rounded-lg bg-zinc-950 px-3 py-2 text-xs text-zinc-100">{{ props.produto.external_sales_script }}</pre>
+                                <Button type="button" size="sm" variant="outline" class="mt-2" @click="copyExternalSalesText(props.produto.external_sales_script, 'external-script')">
+                                    {{ copiedSlug === 'external-script' ? 'Copiado' : 'Copiar script' }}
+                                </Button>
+                            </div>
+                        </div>
+                        <p v-else-if="externalSalesForm.external_sales_page_enabled && !props.produto.checkout_slug" class="text-xs text-amber-700 dark:text-amber-200">
+                            Salve o produto para gerar o checkout antes de copiar o script.
+                        </p>
+                        <div class="flex justify-end">
+                            <Button type="submit" :disabled="externalSalesForm.processing">
+                                {{ externalSalesForm.processing ? 'Salvando…' : 'Salvar página externa' }}
+                            </Button>
+                        </div>
+                    </div>
+                </form>
+
                 <!-- Lista de links -->
                 <div class="mt-6">
                     <div
@@ -3719,6 +3798,14 @@ function submit() {
                                     <div class="flex flex-wrap items-center gap-2">
                                         <span class="max-w-[min(100%,28rem)] truncate font-mono text-xs text-zinc-600 dark:text-zinc-400">{{ row.affiliate_link }}</span>
                                         <Button type="button" size="sm" variant="outline" @click="copyAffiliateLink(row.affiliate_link)">{{ t('products.edit.affiliate_copy_link', 'Copiar link') }}</Button>
+                                    </div>
+                                </div>
+                                <div v-if="row.external_sales_link" class="mt-2 space-y-1">
+                                    <p class="text-xs font-medium text-zinc-600 dark:text-zinc-400">Página de vendas externa</p>
+                                    <p class="text-xs text-zinc-500">O ref deste afiliado vai no final do link. O checkout direto acima continua valendo.</p>
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <span class="max-w-[min(100%,28rem)] truncate font-mono text-xs text-zinc-600 dark:text-zinc-400">{{ row.external_sales_link }}</span>
+                                        <Button type="button" size="sm" variant="outline" @click="copyAffiliateLink(row.external_sales_link)">{{ t('products.edit.affiliate_copy_link', 'Copiar link') }}</Button>
                                     </div>
                                 </div>
                             </div>

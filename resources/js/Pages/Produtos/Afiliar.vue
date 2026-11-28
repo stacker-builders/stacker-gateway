@@ -31,7 +31,7 @@ const props = defineProps({
 });
 
 const soliciting = ref(false);
-const copied = ref(false);
+const copiedUrl = ref('');
 
 function formatMoney(v, cur) {
     const n = Number(v);
@@ -54,8 +54,10 @@ function solicit() {
 function copyLink(url) {
     if (!url) return;
     navigator.clipboard.writeText(url).then(() => {
-        copied.value = true;
-        setTimeout(() => { copied.value = false; }, 2000);
+        copiedUrl.value = url;
+        setTimeout(() => {
+            if (copiedUrl.value === url) copiedUrl.value = '';
+        }, 2000);
     }).catch(() => {});
 }
 </script>
@@ -120,7 +122,16 @@ function copyLink(url) {
                     <div class="flex flex-wrap gap-2">
                         <code class="max-w-full flex-1 truncate rounded bg-zinc-100 px-2 py-1 text-xs dark:bg-zinc-800">{{ enrollment.affiliate_link }}</code>
                         <Button type="button" size="sm" variant="outline" @click="copyLink(enrollment.affiliate_link)">
-                            {{ copied ? t('common.copy', 'Copiar') + ' ✓' : t('common.copy', 'Copiar') }}
+                            {{ copiedUrl === enrollment.affiliate_link ? t('common.copy', 'Copiar') + ' ✓' : t('common.copy', 'Copiar') }}
+                        </Button>
+                    </div>
+                </div>
+                <div v-if="enrollment?.status === 'approved' && enrollment.external_sales_link" class="space-y-2">
+                    <p class="text-sm font-medium text-zinc-800 dark:text-zinc-200">Página de vendas externa</p>
+                    <div class="flex flex-wrap gap-2">
+                        <code class="max-w-full flex-1 truncate rounded bg-zinc-100 px-2 py-1 text-xs dark:bg-zinc-800">{{ enrollment.external_sales_link }}</code>
+                        <Button type="button" size="sm" variant="outline" @click="copyLink(enrollment.external_sales_link)">
+                            {{ copiedUrl === enrollment.external_sales_link ? t('common.copy', 'Copiar') + ' ✓' : t('common.copy', 'Copiar') }}
                         </Button>
                     </div>
                 </div>

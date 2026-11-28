@@ -288,6 +288,10 @@ Route::get('/afiliar/{token}', [\App\Http\Controllers\AffiliateJoinController::c
     ->name('affiliate.join.show')
     ->where('token', '[a-z0-9]{32,64}');
 
+Route::get('/js/checkout-tracking.js', \App\Http\Controllers\CheckoutTrackingScriptController::class)
+    ->name('checkout.tracking-script')
+    ->middleware('throttle:120,1');
+
 Route::get('/c/{slug}', [\App\Http\Controllers\CheckoutController::class, 'show'])->name('checkout.show')->where('slug', '[a-z0-9]{6,16}');
 Route::get('/checkout/pix', [\App\Http\Controllers\CheckoutController::class, 'pixPage'])->name('checkout.pix');
 Route::get('/checkout/lina/return/{order}', [\App\Http\Controllers\CheckoutController::class, 'linaReturn'])->name('checkout.lina.return')->where('order', '[0-9]+');
@@ -1091,6 +1095,7 @@ Route::middleware(['auth', 'admin.tenant', 'seller.panel', 'stacker.license', 'r
         Route::post('/produtos/{produto}/coproducers', [\App\Http\Controllers\ProductCoproductionController::class, 'store'])->name('produtos.coproducers.store')->middleware('throttle:30,1');
         Route::delete('/produtos/{produto}/coproducers/{coproducer}', [\App\Http\Controllers\ProductCoproductionController::class, 'destroy'])->name('produtos.coproducers.destroy');
         Route::put('/produtos/{produto}/affiliate-settings', [\App\Http\Controllers\ProductAffiliateController::class, 'updateSettings'])->name('produtos.affiliate-settings.update');
+        Route::put('/produtos/{produto}/external-sales-page', [\App\Http\Controllers\ProductExternalSalesPageController::class, 'update'])->name('produtos.external-sales-page.update');
         Route::post('/produtos/{produto}/affiliate-invite-token/regenerate', [\App\Http\Controllers\ProductAffiliateController::class, 'regenerateInviteToken'])->name('produtos.affiliate-invite-token.regenerate');
         Route::post('/produtos/{produto}/affiliate-enrollments/{enrollment}/approve', [\App\Http\Controllers\ProductAffiliateController::class, 'approve'])->name('produtos.affiliate-enrollments.approve');
         Route::post('/produtos/{produto}/affiliate-enrollments/{enrollment}/reject', [\App\Http\Controllers\ProductAffiliateController::class, 'reject'])->name('produtos.affiliate-enrollments.reject');
