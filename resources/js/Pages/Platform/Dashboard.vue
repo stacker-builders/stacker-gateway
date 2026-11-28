@@ -387,6 +387,7 @@ const visibleFunnelItems = computed(() => {
 });
 
 const paymentMax = computed(() => Math.max(1, ...props.payment_methods.map((m) => Number(m.total) || 0)));
+const visibleAcquirerWallets = computed(() => props.acquirer_wallets.filter((wallet) => wallet?.status === 'ok' || wallet?.status === 'error'));
 </script>
 
 <template>
@@ -657,15 +658,14 @@ const paymentMax = computed(() => Math.max(1, ...props.payment_methods.map((m) =
                         <Building2 class="h-4 w-4 text-zinc-500" />
                         <h3 class="text-sm font-semibold text-zinc-900 dark:text-white">Saldo nas adquirentes</h3>
                     </div>
-                    <p class="mt-1 text-xs text-zinc-500">Carteira da PSP quando a credencial está conectada. Sem conexão aparece como fora de uso.</p>
+                    <p class="mt-1 text-xs text-zinc-500">Somente adquirentes conectadas e com o uso ligado.</p>
                 </div>
             </div>
             <ul class="divide-y divide-zinc-100 dark:divide-zinc-800 sm:grid sm:grid-cols-2 sm:gap-x-8 sm:divide-y-0">
                 <li
-                    v-for="w in acquirer_wallets"
+                    v-for="w in visibleAcquirerWallets"
                     :key="w.id"
                     class="flex items-center justify-between gap-3 py-2.5 sm:py-2"
-                    :class="w.status === 'inactive' ? 'opacity-70' : ''"
                 >
                     <div class="flex min-w-0 items-center gap-2.5">
                         <img
@@ -682,15 +682,12 @@ const paymentMax = computed(() => Math.max(1, ...props.payment_methods.map((m) =
                     <p v-if="w.status === 'ok'" class="shrink-0 text-sm font-semibold tabular-nums text-zinc-900 dark:text-white">
                         {{ displayCurrency(w.available, w.currency) }}
                     </p>
-                    <p v-else-if="w.status === 'inactive'" class="shrink-0 text-xs font-medium text-zinc-400 dark:text-zinc-500">
-                        Fora de uso
-                    </p>
                     <p v-else class="shrink-0 text-xs font-medium text-amber-600 dark:text-amber-400" :title="w.error || 'Falha ao consultar'">
                         Indisponível
                     </p>
                 </li>
             </ul>
-            <p v-if="!acquirer_wallets.length" class="py-4 text-center text-sm text-zinc-500">Nenhuma adquirente cadastrada.</p>
+            <p v-if="!visibleAcquirerWallets.length" class="py-4 text-center text-sm text-zinc-500">Nenhuma adquirente conectada e ativa.</p>
         </section>
 
         <section class="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900/60">

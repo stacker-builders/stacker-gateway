@@ -51,7 +51,7 @@ class PlatformAcquirerWalletBalanceTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_dashboard_lists_all_acquirers_as_inactive_when_none_are_connected(): void
+    public function test_dashboard_omits_acquirers_that_are_not_connected_and_enabled(): void
     {
         $admin = $this->platformAdmin();
 
@@ -60,17 +60,11 @@ class PlatformAcquirerWalletBalanceTest extends TestCase
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->component('Platform/Dashboard')
-                ->has('acquirer_wallets')
-                ->where('acquirer_wallets.0.status', 'inactive')
+                ->has('acquirer_wallets', 0)
                 ->where('kpis.wallet_available', 0)
             );
 
-        $rows = app(AcquirerWalletBalanceService::class)->list();
-        $this->assertSame(
-            ['cajupay', 'efi', 'woovi', 'mercadopago', 'asaas', 'stripe', 'versell', 'xflow', 'okto', 'xpag'],
-            collect($rows)->pluck('slug')->all()
-        );
-        $this->assertTrue(collect($rows)->every(fn (array $row) => $row['status'] === 'inactive'));
+        $this->assertSame([], app(AcquirerWalletBalanceService::class)->list());
     }
 
     public function test_dashboard_lists_connected_wallet_balances_and_isolates_failures(): void
@@ -134,9 +128,10 @@ class PlatformAcquirerWalletBalanceTest extends TestCase
         $this->assertSame('ok', $bySlug['stripe']['status']);
         $this->assertSame(450.0, $bySlug['stripe']['available']);
         $this->assertSame('BRL', $bySlug['stripe']['currency']);
-        $this->assertSame('inactive', $bySlug['versell']['status']);
-        $this->assertSame('inactive', $bySlug['efi']['status']);
-        $this->assertSame('inactive', $bySlug['woovi']['status']);
+        $this->assertArrayNotHasKey('versell', $bySlug);
+        $this->assertArrayNotHasKey('efi', $bySlug);
+        $this->assertArrayNotHasKey('woovi', $bySlug);
+        $this->assertArrayNotHasKey('asaas', $bySlug);
     }
 
     public function test_stripe_reads_usd_available_when_brl_bucket_is_zero(): void
@@ -167,7 +162,7 @@ class PlatformAcquirerWalletBalanceTest extends TestCase
         $this->assertSame('USD', $bySlug['stripe']['currency']);
     }
 
-    public function test_disabled_or_disconnected_credentials_are_marked_inactive(): void
+    public function test_disabled_or_disconnected_credentials_are_omitted(): void
     {
         $this->seedCajuPayAccount('Desligada', 'pk', 'sk', enabled: false);
         $this->seedCredential('woovi', [
@@ -182,9 +177,9 @@ class PlatformAcquirerWalletBalanceTest extends TestCase
         $rows = app(AcquirerWalletBalanceService::class)->list();
         $bySlug = collect($rows)->keyBy('slug');
 
-        $this->assertSame('inactive', $bySlug['cajupay']['status']);
-        $this->assertSame('inactive', $bySlug['woovi']['status']);
-        $this->assertSame('inactive', $bySlug['stripe']['status']);
+        $this->assertArrayNotHasKey('cajupay', $bySlug);
+        $this->assertArrayNotHasKey('woovi', $bySlug);
+        $this->assertArrayNotHasKey('stripe', $bySlug);
         Http::assertNothingSent();
     }
 
@@ -210,7 +205,7 @@ class PlatformAcquirerWalletBalanceTest extends TestCase
         $this->assertNull($bySlug['cajupay']['available']);
         $this->assertSame('ok', $bySlug['woovi']['status']);
         $this->assertSame(10.0, $bySlug['woovi']['available']);
-        $this->assertSame('inactive', $bySlug['stripe']['status']);
+        $this->assertArrayNotHasKey('stripe', $bySlug);
     }
 
     public function test_versell_uses_cash_out_balance_endpoint(): void
