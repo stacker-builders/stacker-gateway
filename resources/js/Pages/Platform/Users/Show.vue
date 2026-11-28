@@ -688,22 +688,28 @@ function formatFeePreview(percent, fixed) {
                                     {{ merchant.referred_by.name }}
                                 </Link>
                                 <span class="text-zinc-500"> · desde {{ formatDate(merchant.referred_by.referred_at) }}</span>
-                                <div class="mt-1">
+                                <div class="mt-1 flex flex-wrap gap-3">
+                                    <Link
+                                        :href="`/plataforma/usuarios/${merchant.id}/edit`"
+                                        class="text-xs text-[var(--color-primary)] underline"
+                                    >
+                                        Alterar na edição
+                                    </Link>
                                     <Link
                                         href="/plataforma/indique-e-ganhe?tab=indicacoes"
                                         class="text-xs text-zinc-500 underline"
                                     >
-                                        Gerenciar em Indique e Ganhe
+                                        Ver em Indique e Ganhe
                                     </Link>
                                 </div>
                             </template>
                             <template v-else>
                                 —
                                 <Link
-                                    href="/plataforma/indique-e-ganhe?tab=indicacoes"
+                                    :href="`/plataforma/usuarios/${merchant.id}/edit`"
                                     class="ml-2 text-xs text-[var(--color-primary)] underline"
                                 >
-                                    Atribuir
+                                    Definir na edição
                                 </Link>
                             </template>
                         </dd>
