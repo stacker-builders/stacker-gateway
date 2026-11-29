@@ -22,7 +22,7 @@ class AffiliateCommissionRecorder
 
         $order = $order->fresh(['orderItems', 'product', 'user']);
 
-        if ($order->status !== 'completed' || ! $order->isAffiliateSale()) {
+        if (! in_array($order->status, ['completed', 'pending'], true) || ! $order->isAffiliateSale()) {
             return null;
         }
 
@@ -104,6 +104,31 @@ class AffiliateCommissionRecorder
         return $commission;
     }
 
+    /**
+     * Garante que pedidos ainda não pagos do afiliado apareçam na aba de vendas.
+     */
+    public static function ensurePendingVisible(int $affiliateUserId): void
+    {
+        if ($affiliateUserId < 1 || ! Schema::hasTable('affiliate_commissions') || ! Schema::hasColumn('orders', 'affiliate_user_id')) {
+            return;
+        }
+
+        Order::query()
+            ->where('status', 'pending')
+            ->where('affiliate_user_id', $affiliateUserId)
+            ->whereDoesntHave('affiliateCommission')
+            ->orderByDesc('id')
+            ->limit(200)
+            ->get()
+            ->each(function (Order $order): void {
+                try {
+                    self::recordForOrder($order);
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+            });
+    }
+
     public static function markRefundedForOrder(Order $order): void
     {
         if (! Schema::hasTable('affiliate_commissions')) {
@@ -130,7 +155,7 @@ class AffiliateCommissionRecorder
     public static function syncStatusFromWallet(AffiliateCommission $commission): AffiliateCommission
     {
         $order = $commission->order ?? Order::query()->find($commission->order_id);
-        if ($order === null) {
+        if ($order === null || $order->status === 'pending') {
             return $commission;
         }
 

@@ -276,6 +276,7 @@ const shippingDeliveryLabel = computed(() => {
                             >
                                 <p class="text-xs font-medium uppercase tracking-wide text-violet-800 dark:text-violet-200">Afiliado</p>
                                 <p class="text-sm font-medium text-zinc-900 dark:text-white">{{ venda.affiliate_name ?? '—' }}</p>
+                                <p class="text-xs text-zinc-500 dark:text-zinc-400">{{ venda.affiliate_email ?? '—' }}</p>
                                 <p class="text-sm text-zinc-700 dark:text-zinc-300">
                                     Comissão: {{ formatBRL(venda.affiliate_commission_gross ?? 0) }}
                                     <span v-if="venda.affiliate_commission_percent != null">({{ venda.affiliate_commission_percent }}%)</span>

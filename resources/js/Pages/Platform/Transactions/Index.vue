@@ -752,6 +752,17 @@ const tableColCount = computed(() => (isRefundRequestsFilter.value ? 12 : 11));
                         </div>
                         <div>
                             <dt class="text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                                Afiliado
+                            </dt>
+                            <dd class="mt-0.5 break-words text-sm font-medium text-zinc-900 dark:text-white">
+                                {{ o.affiliate_name || '—' }}
+                            </dd>
+                            <dd class="mt-0.5 break-all text-xs text-zinc-500 dark:text-zinc-400">
+                                {{ o.affiliate_email || '—' }}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt class="text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
                                 Infoprodutor
                             </dt>
                             <dd class="mt-0.5 break-words text-sm font-medium text-zinc-900 dark:text-white">
@@ -852,6 +863,7 @@ const tableColCount = computed(() => (isRefundRequestsFilter.value ? 12 : 11));
                             <th class="w-[4.75rem] px-2 py-2.5">Data</th>
                             <th class="w-14 px-2 py-2.5">Pedido</th>
                             <th class="min-w-0 px-2 py-2.5">Cliente</th>
+                            <th class="min-w-0 px-2 py-2.5">Afiliado</th>
                             <th class="min-w-0 px-2 py-2.5">Infoprodutor</th>
                             <th class="min-w-0 px-2 py-2.5">Produto</th>
                             <th class="w-[6.75rem] px-2 py-2.5">Status</th>
@@ -902,6 +914,14 @@ const tableColCount = computed(() => (isRefundRequestsFilter.value ? 12 : 11));
                                 </div>
                                 <div class="truncate text-xs text-zinc-500" :title="o.customer_email">
                                     {{ o.customer_email }}
+                                </div>
+                            </td>
+                            <td class="min-w-0 px-2 py-2.5 align-top">
+                                <div class="truncate font-medium text-zinc-900 dark:text-white" :title="o.affiliate_name || ''">
+                                    {{ o.affiliate_name || '—' }}
+                                </div>
+                                <div class="truncate text-xs text-zinc-500" :title="o.affiliate_email || ''">
+                                    {{ o.affiliate_email || '—' }}
                                 </div>
                             </td>
                             <td class="min-w-0 px-2 py-2.5 align-top">

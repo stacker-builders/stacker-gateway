@@ -76,6 +76,54 @@ class Order extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function affiliate(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'affiliate_user_id');
+    }
+
+    /**
+     * Nome e e-mail do afiliado que originou a venda.
+     *
+     * @return array{name: ?string, email: ?string}
+     */
+    public function resolvedAffiliateContact(): array
+    {
+        $commission = $this->relationLoaded('affiliateCommission') ? $this->affiliateCommission : null;
+        $meta = is_array($commission?->metadata) ? $commission->metadata : [];
+        $user = null;
+        if ($commission && $commission->relationLoaded('affiliate') && $commission->affiliate instanceof User) {
+            $user = $commission->affiliate;
+        } elseif ($this->relationLoaded('affiliate') && $this->affiliate instanceof User) {
+            $user = $this->affiliate;
+        }
+
+        $name = trim((string) ($meta['affiliate_name'] ?? $user?->name ?? ''));
+        $email = trim((string) ($meta['affiliate_email'] ?? $user?->email ?? ''));
+
+        if ($name === '' || $email === '') {
+            $id = (int) ($this->affiliate_user_id ?: 0);
+            if ($id <= 0 && is_array($this->metadata)) {
+                $id = (int) ($this->metadata['affiliate_user_id'] ?? 0);
+            }
+            if ($id > 0 && ! $user instanceof User) {
+                $loaded = User::query()->find($id);
+                if ($loaded instanceof User) {
+                    if ($name === '') {
+                        $name = trim((string) $loaded->name);
+                    }
+                    if ($email === '') {
+                        $email = trim((string) $loaded->email);
+                    }
+                }
+            }
+        }
+
+        return [
+            'name' => $name !== '' ? $name : null,
+            'email' => $email !== '' ? $email : null,
+        ];
+    }
+
     public function telegramAccessGrants(): HasMany
     {
         return $this->hasMany(TelegramAccessGrant::class);

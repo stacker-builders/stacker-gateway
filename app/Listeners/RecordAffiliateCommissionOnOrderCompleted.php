@@ -3,7 +3,7 @@
 namespace App\Listeners;
 
 use App\Events\OrderCompleted;
-use App\Models\AffiliateCommission;
+use App\Models\PanelNotification;
 use App\Services\AffiliateCommissionNotifier;
 use App\Services\AffiliateCommissionRecorder;
 
@@ -16,13 +16,17 @@ class RecordAffiliateCommissionOnOrderCompleted
     public function handle(OrderCompleted $event): void
     {
         try {
-            $hadCommission = AffiliateCommission::query()
-                ->where('order_id', $event->order->id)
+            $commission = AffiliateCommissionRecorder::recordForOrder($event->order);
+            if ($commission === null) {
+                return;
+            }
+
+            $alreadyNotified = PanelNotification::query()
+                ->where('user_id', $commission->affiliate_user_id)
+                ->where('event_key', 'affiliate_sale_'.$commission->order_id)
                 ->exists();
 
-            $commission = AffiliateCommissionRecorder::recordForOrder($event->order);
-
-            if ($commission !== null && ! $hadCommission) {
+            if (! $alreadyNotified) {
                 $this->notifier->notifyNewCommission($commission);
             }
         } catch (\Throwable $e) {
