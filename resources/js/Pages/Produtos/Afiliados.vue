@@ -20,6 +20,10 @@ function formatBRL(value) {
     return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value ?? 0);
 }
 
+function formatPercent(value) {
+    return `${new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(value ?? 0)}%`;
+}
+
 function isApproved(row) {
     return row.status === 'approved';
 }
@@ -45,14 +49,14 @@ function isApproved(row) {
             </p>
         </div>
 
-        <div v-else class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div v-else class="grid grid-cols-1 gap-4 xl:grid-cols-2">
             <div
                 v-for="row in list"
                 :key="row.enrollment_id"
-                class="group relative flex flex-row gap-3 rounded-xl border border-zinc-200 bg-white p-3 pr-2 shadow-sm transition hover:shadow-md dark:border-zinc-700 dark:bg-zinc-800"
+                class="group relative flex flex-row gap-4 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm transition hover:shadow-md dark:border-zinc-700 dark:bg-zinc-800"
             >
-                <div class="flex w-20 shrink-0 items-center justify-center self-stretch">
-                    <div class="relative h-20 w-20 shrink-0 overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-600">
+                <div class="flex w-24 shrink-0 items-start justify-center">
+                    <div class="relative h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-600">
                         <img
                             v-if="row.image_url"
                             :src="row.image_url"
@@ -67,9 +71,9 @@ function isApproved(row) {
                         </div>
                     </div>
                 </div>
-                <div class="flex min-w-0 flex-1 flex-col px-2">
+                <div class="flex min-w-0 flex-1 flex-col">
                     <div class="min-w-0 flex-1">
-                        <span class="font-medium text-zinc-900 dark:text-white line-clamp-2 block text-sm leading-tight">
+                        <span class="font-medium text-zinc-900 dark:text-white line-clamp-2 block text-base leading-snug">
                             {{ row.name }}
                         </span>
                         <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
@@ -96,9 +100,32 @@ function isApproved(row) {
                                 {{ row.type_label }}
                             </span>
                         </div>
-                        <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                            {{ formatBRL(row.price_brl) }}
-                        </p>
+                        <div class="mt-3 grid grid-cols-3 gap-2 rounded-lg bg-zinc-50 p-3 dark:bg-zinc-900/50">
+                            <div class="min-w-0">
+                                <p class="text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                                    Preço
+                                </p>
+                                <p class="mt-0.5 truncate text-sm font-semibold text-zinc-900 dark:text-white">
+                                    {{ formatBRL(row.price_brl) }}
+                                </p>
+                            </div>
+                            <div class="min-w-0">
+                                <p class="text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                                    Comissão
+                                </p>
+                                <p class="mt-0.5 truncate text-sm font-semibold text-zinc-900 dark:text-white">
+                                    {{ formatPercent(row.affiliate_commission_percent) }}
+                                </p>
+                            </div>
+                            <div class="min-w-0">
+                                <p class="text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                                    Na venda
+                                </p>
+                                <p class="mt-0.5 truncate text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+                                    {{ formatBRL(row.commission_amount_brl) }}
+                                </p>
+                            </div>
+                        </div>
                     </div>
                     <p
                         v-if="!isApproved(row)"
