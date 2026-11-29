@@ -28,7 +28,7 @@ class AffiliateProductPanelController extends Controller
             ->with(['product' => function ($q) {
                 $q->select([
                     'id', 'tenant_id', 'name', 'slug', 'type', 'billing_type', 'price', 'currency',
-                    'is_active', 'image', 'checkout_slug',
+                    'is_active', 'image', 'checkout_slug', 'affiliate_commission_percent',
                     'external_sales_page_enabled', 'external_sales_page_url',
                 ]);
             }])
@@ -58,6 +58,9 @@ class AffiliateProductPanelController extends Controller
             if ($currency !== 'BRL') {
                 $priceBrl = $currency === 'EUR' ? $priceBrl / ($rates['brl_eur'] ?? 0.16) : $priceBrl / ($rates['brl_usd'] ?? 0.18);
             }
+            $priceBrl = round($priceBrl, 2);
+            $commissionPercent = round((float) $p->affiliate_commission_percent, 2);
+            $commissionAmountBrl = round($priceBrl * $commissionPercent / 100, 2);
 
             $items[] = [
                 'enrollment_id' => $e->id,
@@ -67,7 +70,9 @@ class AffiliateProductPanelController extends Controller
                 'type' => $p->type,
                 'type_label' => Product::typeConfig()[$p->type]['label'] ?? $p->type,
                 'billing_type_label' => Product::billingTypeLabels()[$p->billing_type] ?? $p->billing_type,
-                'price_brl' => round($priceBrl, 2),
+                'price_brl' => $priceBrl,
+                'affiliate_commission_percent' => $commissionPercent,
+                'commission_amount_brl' => $commissionAmountBrl,
                 'currency' => $currency,
                 'is_active' => (bool) $p->is_active,
                 'image_url' => $imageUrl,

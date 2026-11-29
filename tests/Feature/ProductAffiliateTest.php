@@ -217,12 +217,19 @@ class ProductAffiliateTest extends TestCase
         $seller->forceFill(['tenant_id' => $seller->id])->save();
 
         $affiliate = User::factory()->create(['role' => User::ROLE_INFOPRODUTOR]);
-        $affiliate->forceFill(['tenant_id' => $affiliate->id])->save();
+        $affiliate->forceFill([
+            'tenant_id' => $affiliate->id,
+            'account_status' => 'approved',
+            'kyc_status' => User::KYC_APPROVED,
+        ])->save();
 
         $product = $this->createTestProduct([
             'tenant_id' => $seller->id,
             'name' => 'Curso Afiliado Test',
             'checkout_slug' => 'curso-afiliado-test',
+            'price' => 200,
+            'currency' => 'BRL',
+            'affiliate_commission_percent' => 30,
             'is_active' => true,
         ]);
 
@@ -240,7 +247,10 @@ class ProductAffiliateTest extends TestCase
             ->component('Produtos/Afiliados')
             ->has('affiliate_products', 1)
             ->where('affiliate_products.0.name', 'Curso Afiliado Test')
-            ->where('affiliate_products.0.status', 'approved'));
+            ->where('affiliate_products.0.status', 'approved')
+            ->where('affiliate_products.0.price_brl', 200)
+            ->where('affiliate_products.0.affiliate_commission_percent', 30)
+            ->where('affiliate_products.0.commission_amount_brl', 60));
     }
 
     public function test_affiliate_cannot_edit_product_but_can_open_affiliate_panel(): void
