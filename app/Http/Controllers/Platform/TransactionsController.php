@@ -189,6 +189,8 @@ class TransactionsController extends Controller
         $query = Order::query()
             ->with([
                 'user:id,name,email',
+                'affiliate:id,name,email',
+                'affiliateCommission.affiliate:id,name,email',
                 'tenantOwner:id,name,email',
                 'product:id,name,slug,checkout_slug',
                 'productOffer:id,name,checkout_slug',
@@ -263,6 +265,13 @@ class TransactionsController extends Controller
             : null;
         $arr['customer_name'] = $o->user?->name ?? '—';
         $arr['customer_email'] = $o->user?->email ?? $o->email ?? '—';
+        $affiliate = $o->resolvedAffiliateContact();
+        $arr['is_affiliate_sale'] = $o->isAffiliateSale();
+        $arr['affiliate_name'] = $affiliate['name'];
+        $arr['affiliate_email'] = $affiliate['email'];
+        $commission = $o->relationLoaded('affiliateCommission') ? $o->affiliateCommission : null;
+        $arr['affiliate_commission_percent'] = $commission ? (float) $commission->commission_percent : null;
+        $arr['affiliate_commission_gross'] = $commission ? (float) $commission->commission_gross : null;
         $arr['infoprodutor_name'] = $o->tenantOwner?->name ?? '—';
         $arr['infoprodutor_email'] = $o->tenantOwner?->email;
         $arr['payment_method_label'] = $o->paymentMethodDisplayLabel();

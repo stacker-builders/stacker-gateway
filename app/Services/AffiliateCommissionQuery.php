@@ -276,7 +276,9 @@ class AffiliateCommissionQuery
             'order_id' => $commission->order_id,
             'order_public_reference' => $order?->public_reference,
             'status' => $commission->status,
-            'status_label' => self::statusLabel($commission->status),
+            'status_label' => ($order?->status === 'pending')
+                ? 'Aguardando pagamento'
+                : self::statusLabel($commission->status),
             'sale_origin' => $commission->sale_origin,
             'sale_origin_label' => SaleOrigin::label($commission->sale_origin),
             'product_id' => $commission->product_id,
@@ -295,6 +297,9 @@ class AffiliateCommissionQuery
             'producer_name' => $meta['producer_name'] ?? $commission->producer?->name,
             'affiliate_ref' => $commission->affiliate_ref,
             'affiliate_link' => $commission->affiliate_link,
+            'affiliate_name' => $meta['affiliate_name'] ?? $commission->affiliate?->name,
+            'affiliate_email' => $meta['affiliate_email'] ?? $commission->affiliate?->email,
+            'is_affiliate_sale' => true,
             'created_at' => $commission->created_at?->toIso8601String(),
             'is_affiliate_commission' => true,
         ];

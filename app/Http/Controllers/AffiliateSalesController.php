@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AffiliateCommission;
 use App\Services\AffiliateCommissionQuery;
+use App\Services\AffiliateCommissionRecorder;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -13,6 +14,7 @@ class AffiliateSalesController extends Controller
     public function index(Request $request): Response
     {
         $user = $request->user();
+        AffiliateCommissionRecorder::ensurePendingVisible((int) $user->id);
 
         $query = AffiliateCommissionQuery::applyFilters(
             AffiliateCommissionQuery::baseQuery($user->id),

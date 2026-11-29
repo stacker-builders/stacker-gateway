@@ -113,6 +113,56 @@ class AffiliateCommissionRecordingTest extends TestCase
         $this->assertNotNull($affiliateWallet);
     }
 
+    public function test_affiliate_sales_panel_lists_pending_order(): void
+    {
+        if (! Schema::hasTable('affiliate_commissions')) {
+            $this->markTestSkipped('affiliate_commissions');
+        }
+
+        $seller = $this->createVerifiedInfoprodutor();
+        $affiliate = $this->createVerifiedInfoprodutor();
+        $product = $this->createTestProduct([
+            'tenant_id' => $seller->id,
+            'name' => 'Produto pendente afiliado',
+            'affiliate_enabled' => true,
+            'affiliate_commission_percent' => 20,
+        ]);
+        $enrollment = ProductAffiliateEnrollment::query()->create([
+            'product_id' => $product->id,
+            'affiliate_user_id' => $affiliate->id,
+            'status' => ProductAffiliateEnrollment::STATUS_APPROVED,
+            'public_ref' => 'pendaff'.random_int(100000, 999999),
+        ]);
+        $buyer = User::factory()->create(['role' => User::ROLE_ALUNO, 'name' => 'Comprador Pendente']);
+
+        Order::create([
+            'tenant_id' => $seller->id,
+            'user_id' => $buyer->id,
+            'product_id' => $product->id,
+            'status' => 'pending',
+            'amount' => 80,
+            'email' => $buyer->email,
+            'payment_method' => 'pix',
+            'affiliate_user_id' => $affiliate->id,
+            'affiliate_enrollment_id' => $enrollment->id,
+            'metadata' => [
+                'affiliate_user_id' => $affiliate->id,
+                'affiliate_enrollment_id' => $enrollment->id,
+                'affiliate_ref' => $enrollment->public_ref,
+            ],
+        ]);
+
+        $response = $this->actingAs($affiliate)->get(route('produtos.afiliados.vendas'));
+        $response->assertOk();
+        $response->assertInertia(fn ($page) => $page
+            ->component('Produtos/Afiliados/Vendas')
+            ->has('vendas.data', 1)
+            ->where('vendas.data.0.product_name', 'Produto pendente afiliado')
+            ->where('vendas.data.0.status', AffiliateCommission::STATUS_PENDING)
+            ->where('vendas.data.0.status_label', 'Aguardando pagamento')
+        );
+    }
+
     public function test_affiliate_sales_panel_lists_commission_for_affiliate(): void
     {
         if (! Schema::hasTable('affiliate_commissions')) {
@@ -281,6 +331,7 @@ class AffiliateCommissionRecordingTest extends TestCase
             ->has('vendas.data', 1)
             ->where('vendas.data.0.is_affiliate_sale', true)
             ->where('vendas.data.0.affiliate_name', 'Afiliado Teste')
+            ->where('vendas.data.0.affiliate_email', $affiliate->email)
         );
     }
 }

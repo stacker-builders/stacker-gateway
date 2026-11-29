@@ -120,6 +120,16 @@ function customerDisplayEmail(v) {
     return v.email ?? v.user?.email ?? '—';
 }
 
+function affiliateDisplayName(v) {
+    const name = String(v?.affiliate_name ?? '').trim();
+    return name || '—';
+}
+
+function affiliateDisplayEmail(v) {
+    const email = String(v?.affiliate_email ?? '').trim();
+    return email || '—';
+}
+
 function rowStatusBadgeLabel(v) {
     if (isCommissionRow(v)) {
         return v.status_label ?? v.status ?? '–';
@@ -1150,6 +1160,17 @@ const exportJsonUrl = computed(() => `/vendas/export?${buildExportSearchParams('
                                 </span>
                             </div>
                         </div>
+                        <div class="col-span-2 min-w-0">
+                            <p class="text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                                {{ t('sales.affiliate', 'Afiliado') }}
+                            </p>
+                            <p class="mt-1 break-words text-sm font-medium leading-snug text-zinc-900 dark:text-white">
+                                {{ affiliateDisplayName(v) }}
+                            </p>
+                            <p class="mt-0.5 break-words text-xs leading-snug text-zinc-500 dark:text-zinc-400">
+                                {{ affiliateDisplayEmail(v) }}
+                            </p>
+                        </div>
                         <div class="col-span-2 flex items-end justify-between gap-3">
                             <p class="text-[11px] font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
                                 {{ t('sales.metrics.net_amount', 'Valor líquido') }}
@@ -1198,6 +1219,11 @@ const exportJsonUrl = computed(() => `/vendas/export?${buildExportSearchParams('
                             class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400"
                         >
                             {{ t('sales.customer', 'Cliente') }}
+                        </th>
+                        <th
+                            class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400"
+                        >
+                            {{ t('sales.affiliate', 'Afiliado') }}
                         </th>
                         <th
                             class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400"
@@ -1257,6 +1283,16 @@ const exportJsonUrl = computed(() => `/vendas/export?${buildExportSearchParams('
                                 </span>
                                 <span class="text-xs text-zinc-500 dark:text-zinc-400">
                                     {{ customerDisplayEmail(v) }}
+                                </span>
+                            </div>
+                        </td>
+                        <td class="px-4 py-3">
+                            <div class="flex flex-col gap-0.5">
+                                <span class="text-sm font-medium text-zinc-900 dark:text-white">
+                                    {{ affiliateDisplayName(v) }}
+                                </span>
+                                <span class="text-xs text-zinc-500 dark:text-zinc-400">
+                                    {{ affiliateDisplayEmail(v) }}
                                 </span>
                             </div>
                         </td>

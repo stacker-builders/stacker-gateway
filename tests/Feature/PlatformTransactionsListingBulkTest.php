@@ -359,4 +359,45 @@ class PlatformTransactionsListingBulkTest extends TestCase
                 ->where('orders.data.0.status', 'refund_pending')
             );
     }
+
+    public function test_transaction_row_shows_affiliate_name_and_email(): void
+    {
+        $admin = $this->platformAdmin();
+        $seller = $this->seller('Seller Afiliado TX', 'seller.afiliado.tx@example.com');
+        $affiliate = User::factory()->create([
+            'role' => User::ROLE_INFOPRODUTOR,
+            'name' => 'Afiliado da Venda',
+            'email' => 'afiliado.venda@example.com',
+            'account_status' => 'approved',
+        ]);
+        $order = $this->makeOrder($seller, [
+            'status' => 'completed',
+            'email' => 'comprador.afiliado@example.com',
+            'affiliate_user_id' => $affiliate->id,
+        ]);
+        $plain = $this->makeOrder($seller, [
+            'status' => 'completed',
+            'email' => 'comprador.direto@example.com',
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('plataforma.transacoes.index', ['q' => 'comprador.afiliado@example.com']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('orders.data.0.id', $order->id)
+                ->where('orders.data.0.is_affiliate_sale', true)
+                ->where('orders.data.0.affiliate_name', 'Afiliado da Venda')
+                ->where('orders.data.0.affiliate_email', 'afiliado.venda@example.com')
+            );
+
+        $this->actingAs($admin)
+            ->get(route('plataforma.transacoes.index', ['q' => 'comprador.direto@example.com']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('orders.data.0.id', $plain->id)
+                ->where('orders.data.0.is_affiliate_sale', false)
+                ->where('orders.data.0.affiliate_name', null)
+                ->where('orders.data.0.affiliate_email', null)
+            );
+    }
 }
