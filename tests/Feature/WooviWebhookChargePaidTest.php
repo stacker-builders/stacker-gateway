@@ -10,6 +10,14 @@ use Tests\TestCase;
 
 class WooviWebhookChargePaidTest extends TestCase
 {
+    public function test_registration_probe_without_charge_returns_200(): void
+    {
+        $this->postJson('/webhooks/gateways/woovi', [
+            'data_criacao' => '2024-01-23T20:32:14.429Z',
+            'event' => 'OPENPIX:CHARGE_COMPLETED',
+        ])->assertOk()->assertExactJson([]);
+    }
+
     public function test_webhook_completes_order_when_charge_completed_and_api_confirms(): void
     {
         Http::fake([

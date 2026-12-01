@@ -20,7 +20,9 @@ class WooviWebhookController extends Controller
         $payload = $request->all();
         $charge = $this->extractCharge($payload);
         if ($charge === null || ! is_array($charge)) {
-            return response()->json(['message' => 'charge not found in payload'], 400);
+            // No cadastro, a Woovi envia só { data_criacao, event } e recusa o webhook
+            // se a resposta não for HTTP 200 com corpo vazio.
+            return response()->json([]);
         }
 
         $transactionId = $this->extractChargeTransactionId($charge);
