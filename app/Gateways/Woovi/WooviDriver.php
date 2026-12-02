@@ -350,6 +350,60 @@ class WooviDriver implements GatewayDriver
         };
     }
 
+    /**
+     * O MED e o estorno chegam só com o endToEndId. A transação devolve a cobrança,
+     * cujo transactionID/correlationID é o gateway_id do pedido.
+     *
+     * @param  array<string, mixed>  $credentials
+     * @return list<string>
+     */
+    public function chargeLookupIdsByEndToEnd(string $endToEndId, array $credentials): array
+    {
+        $endToEndId = trim($endToEndId);
+        if ($endToEndId === '' || $this->appId($credentials) === '') {
+            return [];
+        }
+
+        $url = rtrim($this->baseUrl($credentials), '/').'/api/v1/transaction/'.rawurlencode($endToEndId);
+        try {
+            $response = Http::timeout(20)
+                ->connectTimeout(8)
+                ->withHeaders($this->authHeaders($credentials))
+                ->get($url);
+        } catch (\Throwable) {
+            return [];
+        }
+
+        if (! $response->successful()) {
+            return [];
+        }
+
+        $data = $response->json();
+        if (! is_array($data)) {
+            return [];
+        }
+
+        $transaction = $data['transaction'] ?? $data;
+        if (! is_array($transaction)) {
+            return [];
+        }
+
+        $charge = $transaction['charge'] ?? null;
+        if (! is_array($charge)) {
+            return [];
+        }
+
+        $ids = [];
+        foreach (['transactionID', 'transactionId', 'correlationID', 'correlationId', 'globalID', 'globalId'] as $key) {
+            $value = $charge[$key] ?? null;
+            if (is_string($value) && trim($value) !== '') {
+                $ids[] = trim($value);
+            }
+        }
+
+        return array_values(array_unique($ids));
+    }
+
     public function createCardPayment(
         array $credentials,
         float $amount,

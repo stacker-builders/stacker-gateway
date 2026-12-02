@@ -60,12 +60,19 @@ class WooviWebhookChargePaidTest extends TestCase
             'event' => 'OPENPIX:CHARGE_COMPLETED',
             'charge' => [
                 'transactionID' => 'woovi-charge-1',
+                'correlationID' => 'corr-woovi-1',
                 'status' => 'COMPLETED',
+            ],
+            'pix' => [
+                'raw' => ['endToEndId' => 'E2EWOOVI1'],
             ],
         ], $wooviSecret);
 
         $response->assertOk()->assertJson(['received' => true]);
-        $this->assertSame('completed', $order->fresh()->status);
+        $fresh = $order->fresh();
+        $this->assertSame('completed', $fresh->status);
+        $this->assertSame('E2EWOOVI1', $fresh->metadata['woovi_end_to_end_id'] ?? null);
+        $this->assertSame('corr-woovi-1', $fresh->metadata['woovi_correlation_id'] ?? null);
 
         GatewayCredential::query()->where('gateway_slug', 'woovi')->delete();
     }

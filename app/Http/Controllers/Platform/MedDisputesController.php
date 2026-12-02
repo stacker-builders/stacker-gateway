@@ -11,6 +11,7 @@ use App\Services\Med\MedPolicyService;
 use App\Services\Med\MedResolutionService;
 use App\Services\Bspay\BspayMedService;
 use App\Services\Versell\VersellMedService;
+use App\Services\Woovi\WooviMedService;
 use App\Services\Xflow\XflowMedService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,6 +26,7 @@ class MedDisputesController extends Controller
         protected VersellMedService $versellMedService,
         protected BspayMedService $bspayMedService,
         protected XflowMedService $xflowMedService,
+        protected WooviMedService $wooviMedService,
         protected MedResolutionService $resolutionService,
         protected MedDefenseDossierService $dossierService,
         protected MedPolicyService $policy,
@@ -153,6 +155,10 @@ class MedDisputesController extends Controller
                 $this->xflowMedService->submitDefense($dispute, $validated['text']);
 
                 return back()->with('success', 'Defesa registrada. Envie também no painel da Xflow (Disputas), dentro do prazo — a API não recebe a contestação.');
+            } elseif (WooviMedService::isWooviDispute($dispute)) {
+                $this->wooviMedService->submitDefense($dispute, $validated['text']);
+
+                return back()->with('success', 'Defesa registrada. Envie as evidências no painel da Woovi, dentro do prazo.');
             } else {
                 $this->medService->submitDefense(
                     $dispute,
@@ -220,7 +226,8 @@ class MedDisputesController extends Controller
             'resolution_note' => $dispute->resolution_note,
             'has_dossier' => $this->dossierService->isAvailable($dispute),
             'is_open' => $dispute->isOpen(),
-            'defense_via_acquirer_panel' => XflowMedService::isXflowDispute($dispute),
+            'defense_panel' => $this->defensePanel($dispute),
+            'defense_via_acquirer_panel' => $this->defensePanel($dispute) !== null,
             'order_origin' => $order ? $this->policy->orderOriginLabel($order) : null,
             'tenant' => $owner ? [
                 'id' => $owner->id,
@@ -249,5 +256,17 @@ class MedDisputesController extends Controller
         }
 
         return $data;
+    }
+
+    private function defensePanel(MedDispute $dispute): ?string
+    {
+        if (WooviMedService::isWooviDispute($dispute)) {
+            return 'woovi';
+        }
+        if (XflowMedService::isXflowDispute($dispute)) {
+            return 'xflow';
+        }
+
+        return null;
     }
 }

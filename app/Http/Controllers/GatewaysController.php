@@ -15,6 +15,7 @@ use App\Services\CajuPay\CajuPayWebhookBootstrapService;
 use App\Services\Versell\VersellWebhookBootstrapService;
 use App\Services\Xflow\XflowWebhookBootstrapService;
 use App\Services\Okto\OktoWebhookBootstrapService;
+use App\Services\Woovi\WooviWebhookBootstrapService;
 use App\Support\GatewayPluginRequirement;
 use App\Support\GatewayWebhookUrl;
 use App\Support\PlatformConfigContext;
@@ -110,7 +111,7 @@ class GatewaysController extends Controller
             $webhookUrl = GatewayWebhookUrl::forGateway('pushinpay');
         } elseif ($slug === 'woovi') {
             $webhookUrl = GatewayWebhookUrl::forGateway('woovi');
-            $webhookHelp = 'Cadastre esta URL HTTPS no painel Woovi (API/Plugins → Webhooks), evento OPENPIX:CHARGE_COMPLETED. No cadastro do webhook, preencha o campo authorization com um token secreto e cole o mesmo valor em Webhook Secret abaixo. Sem esse secret, as notificações de pagamento são rejeitadas.';
+            $webhookHelp = 'Ao salvar ou testar a conexão, a Stacker registra nesta URL os eventos de pagamento, MED e reembolso, todos com a mesma senha (Webhook Secret). Se o campo estiver vazio, a senha é gerada e gravada. A URL precisa ser HTTPS pública (GETFY_WEBHOOK_PUBLIC_URL).';
         } elseif ($slug === 'onlyup') {
             $webhookUrl = GatewayWebhookUrl::forGateway('onlyup');
         } elseif ($slug === 'efi') {
@@ -313,6 +314,14 @@ class GatewaysController extends Controller
                 $credentials[$key] = $trimmed;
                 continue;
             }
+            if ($type === 'password' && $slug === 'woovi' && $key === 'webhook_secret') {
+                $trimmed = is_string($v) ? trim($v) : '';
+                if ($trimmed === '' && ! empty($existingCredentials['webhook_secret'])) {
+                    $credentials[$key] = $existingCredentials['webhook_secret'];
+
+                    continue;
+                }
+            }
             $credentials[$key] = is_string($v) ? trim($v) : '';
         }
 
@@ -456,6 +465,16 @@ class GatewaysController extends Controller
                     $webhookWarning = $boot['warning'];
                 }
                 $pixProbe = $this->probeOktoPix($credentials, $driver);
+            }
+            if ($isConnected && $slug === 'woovi') {
+                $boot = app(WooviWebhookBootstrapService::class)->bootstrap($credentials);
+                $credentials = $boot['credentials'];
+                if (! empty($boot['warning'])) {
+                    $webhookWarning = $boot['warning'];
+                }
+                if (($boot['created'] ?? 0) > 0 && $webhookWarning === null) {
+                    $connectionMessage = 'Webhooks de pagamento, MED e reembolso registrados com a mesma senha.';
+                }
             }
         }
 
@@ -716,6 +735,7 @@ class GatewaysController extends Controller
 
             $ok = $driver->testConnection($credentials);
             $webhookWarning = null;
+            $okMessage = 'Conexão realizada com sucesso.';
             if ($ok && $slug === 'cajupay' && $driver instanceof CajuPayDriver) {
                 $credentials = $this->ensureCajuPayWebhookRegistered($driver, $credentials, $webhookWarning);
                 if ($credential) {
@@ -762,6 +782,21 @@ class GatewaysController extends Controller
                 ]);
             }
             $failMessage = 'Falha na autenticação. Verifique as credenciais.';
+            if ($ok && $slug === 'woovi') {
+                $boot = app(WooviWebhookBootstrapService::class)->bootstrap($credentials);
+                $credentials = $boot['credentials'];
+                if (! empty($boot['warning'])) {
+                    $webhookWarning = $boot['warning'];
+                }
+                if ($credential) {
+                    $credential->setEncryptedCredentials($credentials);
+                    $credential->is_connected = true;
+                    $credential->save();
+                }
+                if (($boot['created'] ?? 0) > 0 && $webhookWarning === null) {
+                    $okMessage = 'Conexão realizada com sucesso. Webhooks de pagamento, MED e reembolso registrados com a mesma senha.';
+                }
+            }
             if (! $ok && $slug === 'woovi') {
                 $failMessage = 'Falha na autenticação. Em testes, marque “Sandbox” e use um AppID do painel de sandbox; o AppID de produção só vale com Sandbox desmarcado.';
             }
@@ -777,7 +812,7 @@ class GatewaysController extends Controller
 
             return response()->json([
                 'success' => $ok,
-                'message' => $ok ? 'Conexão realizada com sucesso.' : $failMessage,
+                'message' => $ok ? $okMessage : $failMessage,
                 'webhook_warning' => $webhookWarning,
             ]);
         } catch (\Throwable $e) {
