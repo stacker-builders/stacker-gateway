@@ -10,6 +10,7 @@ use App\Services\Med\MedDefenseDossierService;
 use App\Services\Med\MedPolicyService;
 use App\Services\SellerActivityLogService;
 use App\Services\Versell\VersellMedService;
+use App\Services\Woovi\WooviMedService;
 use App\Services\Xflow\XflowMedService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,6 +27,7 @@ class SellerMedDisputesController extends Controller
         protected VersellMedService $versellMedService,
         protected BspayMedService $bspayMedService,
         protected XflowMedService $xflowMedService,
+        protected WooviMedService $wooviMedService,
         protected MedDefenseDossierService $dossierService,
         protected MedPolicyService $policy,
     ) {}
@@ -97,6 +99,15 @@ class SellerMedDisputesController extends Controller
 
                 return redirect()->route('disputas.show', $dispute)
                     ->with('success', 'Defesa registrada. Envie também no painel da Xflow (Disputas), dentro do prazo — a API não recebe a contestação.');
+            } elseif (WooviMedService::isWooviDispute($dispute)) {
+                $this->wooviMedService->submitDefense($dispute, $validated['text']);
+                $this->logSellerActivity(SellerActivityLogService::DISPUTE_DEFENSE_SUBMITTED, $dispute, [
+                    'order_id' => $dispute->order_id,
+                    'dispute_id' => $dispute->id,
+                ]);
+
+                return redirect()->route('disputas.show', $dispute)
+                    ->with('success', 'Defesa registrada. Envie as evidências no painel da Woovi, dentro do prazo.');
             } else {
                 $this->medService->submitDefense(
                     $dispute,
@@ -197,7 +208,8 @@ class SellerMedDisputesController extends Controller
             'managed_by_platform' => $dispute->isPlatformManaged(),
             'balance_held' => $dispute->isOpen() && $this->policy->shouldHoldTenantBalance($dispute),
             'origin_label' => $order !== null && $this->policy->isApiPixRestOrder($order) ? 'API PIX' : 'Infoproduto',
-            'defense_via_acquirer_panel' => XflowMedService::isXflowDispute($dispute),
+            'defense_panel' => $this->defensePanel($dispute),
+            'defense_via_acquirer_panel' => $this->defensePanel($dispute) !== null,
             'reason' => $dispute->reason,
             'has_dossier' => $this->dossierService->isAvailable($dispute),
             'order' => $order ? [
@@ -215,5 +227,17 @@ class SellerMedDisputesController extends Controller
         }
 
         return $data;
+    }
+
+    private function defensePanel(MedDispute $dispute): ?string
+    {
+        if (WooviMedService::isWooviDispute($dispute)) {
+            return 'woovi';
+        }
+        if (XflowMedService::isXflowDispute($dispute)) {
+            return 'xflow';
+        }
+
+        return null;
     }
 }

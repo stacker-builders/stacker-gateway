@@ -126,10 +126,13 @@ function statusLabel(status) {
             @submit.prevent="submitDefense"
         >
             <h2 class="font-medium text-zinc-900 dark:text-white">
-                {{ dispute.defense_via_acquirer_panel ? 'Registrar defesa (Xflow)' : 'Enviar defesa à CajuPay' }}
+                {{ dispute.defense_panel === 'woovi' ? 'Registrar defesa (Woovi)' : dispute.defense_panel === 'xflow' ? 'Registrar defesa (Xflow)' : 'Enviar defesa à CajuPay' }}
             </h2>
             <p class="text-xs text-zinc-600 dark:text-zinc-400">
-                <template v-if="dispute.defense_via_acquirer_panel">
+                <template v-if="dispute.defense_panel === 'woovi'">
+                    Registre o texto aqui e envie as evidências no painel da Woovi, dentro do prazo. Use o dossiê PDF como anexo.
+                </template>
+                <template v-else-if="dispute.defense_panel === 'xflow'">
                     A Xflow não recebe defesa por API. Registre o texto aqui e envie a contestação no painel da Xflow
                     (Disputas), dentro do prazo. Use o dossiê PDF como anexo.
                 </template>
