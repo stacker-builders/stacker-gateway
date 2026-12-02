@@ -4,7 +4,7 @@ namespace App\Services\Woovi;
 
 use App\Models\MedDispute;
 use App\Models\Order;
-use App\Services\Med\MedEmailNotifications;
+use App\Services\MedEmailNotifications;
 use App\Services\Med\MedPolicyService;
 use App\Services\Med\MedResolutionService;
 use App\Services\PlatformOrderAdminService;
