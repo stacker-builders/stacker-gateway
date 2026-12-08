@@ -55,3 +55,10 @@ Docs Gateways
 /agent/node_modules
 /dist-releases
 /tmp*
+
+# Security audit artifacts / laudos (never publish)
+/security/
+/docs/security/
+*.dump
+*.backup
+/loot/
