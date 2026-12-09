@@ -415,7 +415,8 @@ class CheckoutController extends Controller
             ];
         })->values()->all();
 
-        $affiliateRef = (string) $request->query('ref', '');
+        // R2-15: não ecoar ?ref= arbitrário — só enrollment aprovado do produto.
+        $affiliateRef = AffiliateOrderMetadata::sanitizePublicRef($product, (string) $request->query('ref', ''));
         $conversionPixels = AffiliateConversionPixels::forProductAndRef($product, $affiliateRef);
         $payload['conversion_pixels'] = AffiliateConversionPixels::forBrowser($conversionPixels);
 
@@ -4038,7 +4039,7 @@ class CheckoutController extends Controller
 
         $fromRequest = $this->utmPayloadFromValidated($validated);
         $session = $token !== '' ? CheckoutSession::where('session_token', $token)->first() : null;
-        $affiliateRef = isset($validated['affiliate_ref']) ? (string) $validated['affiliate_ref'] : null;
+        $affiliateRefRaw = isset($validated['affiliate_ref']) ? (string) $validated['affiliate_ref'] : null;
 
         if ($session !== null) {
             $merged = $this->mergeSessionUtms($session, $fromRequest);
@@ -4048,20 +4049,26 @@ class CheckoutController extends Controller
                 }
             }
 
+            if ($product === null && ! empty($session->product_id)) {
+                $product = Product::query()->find($session->product_id);
+            }
+        }
+
+        $affiliateRef = $product instanceof Product
+            ? AffiliateOrderMetadata::sanitizePublicRef($product, $affiliateRefRaw)
+            : '';
+
+        if ($session !== null) {
             // Se o ref veio no pay (ex.: sessionStorage) mas a sessão foi recriada sem ?ref=,
             // grava na sessão para não perder atribuição em reprocessamentos.
-            $refTrim = is_string($affiliateRef) ? trim($affiliateRef) : '';
-            if ($refTrim !== '' && Schema::hasColumn('checkout_sessions', 'affiliate_ref')) {
+            if ($affiliateRef !== '' && Schema::hasColumn('checkout_sessions', 'affiliate_ref')) {
                 $existingRef = trim((string) ($session->affiliate_ref ?? ''));
                 if ($existingRef === '') {
-                    $session->affiliate_ref = $refTrim;
+                    $session->affiliate_ref = $affiliateRef;
                     $session->save();
                 }
             }
 
-            if ($product === null && ! empty($session->product_id)) {
-                $product = Product::query()->find($session->product_id);
-            }
             if ($product instanceof Product) {
                 $orderMetadata = AffiliateOrderMetadata::merge($orderMetadata, $product, $affiliateRef, $session);
             }

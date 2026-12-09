@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Product;
 use App\Models\User;
+use App\Services\Auth\CredentialSessionRevoker;
 use App\Services\MemberAccessGrantService;
 use App\Services\MemberAreaMagicAccessToken;
 use App\Services\MemberStudentActivityLogService;
@@ -78,6 +79,7 @@ class MemberAreaLoginController extends Controller
             return back()->withErrors(['email' => 'Você não tem acesso a esta área.'])->onlyInput('email');
         }
 
+        CredentialSessionRevoker::stampSession($request, Auth::user());
         $this->studentActivity->recordLogin(Auth::user(), $product, $request);
 
         return redirect()->intended($this->memberAreaHomePath($request, $slug));
@@ -104,6 +106,7 @@ class MemberAreaLoginController extends Controller
         }
         Auth::login($user, $request->boolean('remember'));
         $request->session()->regenerate();
+        CredentialSessionRevoker::stampSession($request, $user);
         $this->studentActivity->recordLogin($user, $product, $request);
 
         return redirect()->intended($this->memberAreaHomePath($request, $slug));
@@ -128,6 +131,7 @@ class MemberAreaLoginController extends Controller
         }
         Auth::login($user);
         $request->session()->regenerate();
+        CredentialSessionRevoker::stampSession($request, $user);
         $magicToken = $request->query('m');
         if (is_string($magicToken) && $magicToken !== '') {
             $this->magicTokens->consume($magicToken, $product);
@@ -155,6 +159,7 @@ class MemberAreaLoginController extends Controller
         }
         Auth::login($user);
         $request->session()->regenerate();
+        CredentialSessionRevoker::stampSession($request, $user);
         $magicToken = $request->query('m');
         if (is_string($magicToken) && $magicToken !== '') {
             $this->magicTokens->consume($magicToken, $product);

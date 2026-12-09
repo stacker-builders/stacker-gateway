@@ -340,15 +340,47 @@ class CheckoutThankYouAuthorizationTest extends TestCase
         $this->assertContains('throttle:checkout-thank-you', $api->gatherMiddleware());
     }
 
-    public function test_web_url_includes_high_entropy_session_token_when_bound(): void
+    public function test_signed_web_url_omits_cst_but_session_keeps_high_entropy(): void
     {
         $order = $this->makeOrder();
         $session = $this->bindSession($order);
         $url = CheckoutThankYouAccess::webUrl($order, ['next' => 'member-area']);
         $this->assertStringContainsString('signature=', $url);
         $this->assertStringContainsString('expires=', $url);
-        $this->assertStringContainsString('checkout_session_token='.$session->session_token, $url);
+        $this->assertStringNotContainsString('checkout_session_token=', $url);
         $this->assertGreaterThanOrEqual(32, strlen($session->session_token));
+
+        $this->get($url)->assertOk()->assertInertia(fn ($page) => $page
+            ->where('order_id', $order->id)
+            ->where('purchase_confirmed', true)
+        );
+    }
+
+    public function test_expired_checkout_session_token_is_rejected(): void
+    {
+        $order = $this->makeOrder();
+        $session = $this->bindSession($order);
+
+        Carbon::setTestNow(now()->addHours(49));
+        $this->assertUnauthorizedThankYou(
+            $this->get('/checkout/obrigado?order_id='.$order->id.'&checkout_session_token='.$session->session_token)
+        );
+        Carbon::setTestNow();
+    }
+
+    public function test_cst_within_ttl_still_authorizes_without_signature(): void
+    {
+        $order = $this->makeOrder();
+        $session = $this->bindSession($order);
+
+        Carbon::setTestNow(now()->addHours(24));
+        $this->get('/checkout/obrigado?order_id='.$order->id.'&checkout_session_token='.$session->session_token)
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('order_id', $order->id)
+                ->where('purchase_confirmed', true)
+            );
+        Carbon::setTestNow();
     }
 
     public function test_unauthorized_inertia_json_variant_also_strips_secrets(): void

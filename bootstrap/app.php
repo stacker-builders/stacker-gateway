@@ -68,6 +68,7 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\ConfigureCheckoutIframeSession::class,
             \App\Http\Middleware\ApplyBrandingConfig::class,
         ], append: [
+            \App\Http\Middleware\EnsureCredentialSessionFresh::class,
             \App\Http\Middleware\RestrictCustomerImpersonation::class,
             \App\Http\Middleware\BlockMutationsWhenDemoMode::class,
             \App\Http\Middleware\SetPanelLocale::class,

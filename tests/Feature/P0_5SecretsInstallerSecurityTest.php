@@ -209,6 +209,8 @@ class P0_5SecretsInstallerSecurityTest extends TestCase
         $this->assertContains('webhook_secret', $versell);
         $bspay = collect(config('gateways.gateways.bspay.credential_keys'))->pluck('key')->all();
         $this->assertContains('webhook_secret', $bspay);
+        $pagarme = collect(config('gateways.gateways.pagarme.credential_keys'))->pluck('key')->all();
+        $this->assertContains('webhook_secret', $pagarme);
         $this->assertNotEmpty(config('webhooks.bspay.source_ips'));
         $this->assertArrayHasKey('xpag', config('gateways.gateways'));
     }

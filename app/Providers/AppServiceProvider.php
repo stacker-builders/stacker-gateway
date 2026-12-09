@@ -133,8 +133,14 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        // P1.4 / R2-18: teto por IP (não por e-mail) — evita bypass por variantes; Turnstile é camada aparte.
         RateLimiter::for('registration-validate', function (Request $request) {
-            return Limit::perMinute(15)->by('registration-validate:'.$request->ip());
+            $ip = $request->ip();
+
+            return [
+                Limit::perMinute(8)->by('registration-validate:burst:'.$ip),
+                Limit::perHour(40)->by('registration-validate:hour:'.$ip),
+            ];
         });
 
         RateLimiter::for('password-reset', function (Request $request) {

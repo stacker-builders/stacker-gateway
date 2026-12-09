@@ -50,4 +50,16 @@ return [
         'skip_ip_check' => filter_var(env('BSPAY_WEBHOOK_SKIP_IP_CHECK', false), FILTER_VALIDATE_BOOLEAN),
         'skip_ip_check_in_testing' => filter_var(env('BSPAY_WEBHOOK_SKIP_IP_CHECK_IN_TESTING', true), FILTER_VALIDATE_BOOLEAN),
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Mercado Pago — tolerância do timestamp (ts) do header x-signature
+    |--------------------------------------------------------------------------
+    |
+    | 0 = desativa checagem de frescor (ainda valida HMAC). Default 15 min.
+    |
+    */
+    'mercadopago' => [
+        'signature_tolerance_seconds' => (int) env('MERCADOPAGO_WEBHOOK_SIGNATURE_TOLERANCE', 900),
+    ],
 ];

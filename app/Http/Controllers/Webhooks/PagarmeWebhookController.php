@@ -4,9 +4,9 @@ namespace App\Http\Controllers\Webhooks;
 
 use App\Gateways\GatewayRegistry;
 use App\Http\Controllers\Controller;
-use App\Support\PaymentWebhookDispatcher;
 use App\Models\GatewayCredential;
 use App\Models\Order;
+use App\Support\PaymentWebhookDispatcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -17,6 +17,9 @@ class PagarmeWebhookController extends Controller
 
     /**
      * POST /webhooks/gateways/pagarme — payload com "type" e "data" (API v5).
+     *
+     * NEW-05 / P1.5: se `webhook_secret` estiver configurado, X-Hub-Signature é obrigatória.
+     * Sem webhook_secret: aceita unsigned (protocolo v5 comum) e confirma paid via GET /charges/{id}.
      *
      * @see https://docs.pagar.me/reference/exemplo-de-webhook-1
      */
@@ -38,11 +41,27 @@ class PagarmeWebhookController extends Controller
         }
 
         $credential = GatewayCredential::resolveForPayment($order->tenant_id, self::SLUG);
+        $hubHeader = $request->header('X-Hub-Signature') ?? $request->header('x-hub-signature');
 
         if ($credential) {
-            $secret = trim((string) ($credential->getDecryptedCredentials()['secret_key'] ?? ''));
-            if ($secret !== '' && ! $this->verifyHubSignature($raw, $request->header('X-Hub-Signature'), $credential)) {
-                return response()->json(['message' => 'Unauthorized'], 401);
+            $credentials = $credential->getDecryptedCredentials();
+            $webhookSecret = trim((string) ($credentials['webhook_secret'] ?? ''));
+            $apiSecret = trim((string) ($credentials['secret_key'] ?? ''));
+
+            if ($webhookSecret !== '') {
+                // Secret de assinatura do painel → header obrigatório (fail-closed).
+                if (! $this->verifyHubSignature($raw, $hubHeader, $webhookSecret)) {
+                    Log::warning('PagarmeWebhook: webhook_secret configurado e assinatura ausente/inválida', [
+                        'tenant_id' => $order->tenant_id,
+                    ]);
+
+                    return response()->json(['message' => 'Unauthorized'], 401);
+                }
+            } elseif ($apiSecret !== '' && is_string($hubHeader) && trim($hubHeader) !== '') {
+                // Legado v4: se o header vier, validar com secret_key (não abrir bypass por HMAC forjado).
+                if (! $this->verifyHubSignature($raw, $hubHeader, $apiSecret)) {
+                    return response()->json(['message' => 'Unauthorized'], 401);
+                }
             }
         }
 
@@ -117,29 +136,40 @@ class PagarmeWebhookController extends Controller
     }
 
     /**
-     * API v5 não envia assinatura HMAC. X-Hub-Signature existe só nos postbacks v3/v4;
-     * se vier, valida HMAC-SHA1 com a Secret Key. A confirmação real é GET /charges/{id}.
+     * Valida X-Hub-Signature. V5: HMAC-SHA256; legado v4: HMAC-SHA1.
+     * Header ausente ou secret vazio → false (o caller decide fail-closed vs unsigned).
      */
-    private function verifyHubSignature(string $rawBody, mixed $header, GatewayCredential $credential): bool
+    private function verifyHubSignature(string $rawBody, mixed $header, string $secret): bool
     {
-        $credentials = $credential->getDecryptedCredentials();
-        $secret = trim((string) ($credentials['secret_key'] ?? ''));
+        $secret = trim($secret);
         if ($secret === '') {
-            return true;
+            return false;
         }
 
         if (! is_string($header) || trim($header) === '') {
-            return true;
+            return false;
         }
 
-        $expectedHex = hash_hmac('sha1', $rawBody, $secret, false);
         $sig = trim($header);
-        if (preg_match('/^sha1=(.+)$/i', $sig, $m)) {
+        $algo = 'sha1';
+        if (preg_match('/^sha256=(.+)$/i', $sig, $m)) {
+            $algo = 'sha256';
+            $sig = trim($m[1]);
+        } elseif (preg_match('/^sha1=(.+)$/i', $sig, $m)) {
             $sig = trim($m[1]);
         }
 
-        if (hash_equals(strtolower($expectedHex), strtolower($sig))) {
+        $expected = hash_hmac($algo, $rawBody, $secret, false);
+        if (hash_equals(strtolower($expected), strtolower($sig))) {
             return true;
+        }
+
+        // Alguns painéis enviam hex sem prefixo com SHA-256 (v5).
+        if ($algo === 'sha1') {
+            $expected256 = hash_hmac('sha256', $rawBody, $secret, false);
+            if (hash_equals(strtolower($expected256), strtolower($sig))) {
+                return true;
+            }
         }
 
         Log::warning('PagarmeWebhook: invalid X-Hub-Signature');

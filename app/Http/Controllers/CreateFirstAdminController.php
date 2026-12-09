@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\Auth\CredentialSessionRevoker;
 use App\Support\DockerEnvBootstrap;
 use App\Support\DockerSetupState;
 use App\Support\HtmlSanitizer;
@@ -105,6 +106,8 @@ class CreateFirstAdminController extends Controller
         InstallerGuard::clearAdminBootstrapCookie();
 
         Auth::login($user);
+        $request->session()->regenerate();
+        CredentialSessionRevoker::stampSession($request, $user);
 
         return redirect()->intended(route('plataforma.dashboard'));
     }

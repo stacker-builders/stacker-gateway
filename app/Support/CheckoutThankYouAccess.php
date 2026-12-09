@@ -13,8 +13,11 @@ use Illuminate\Support\Facades\URL;
  *
  * order_id alone must never authorize private order data. Valid proofs:
  * - temporary signed URL (relative signature → host-agnostic for white-label domains)
- * - checkout_session_token bound to the same order/product/tenant
+ * - checkout_session_token bound to the same order/product/tenant (TTL configurável)
  * - api checkout session token bound to the same API order/application/tenant
+ *
+ * P1.5 / R2-01 residual: URLs assinadas não embutem CST (reduz vazamento em logs/referrers);
+ * CST puro expira após thank_you_cst_max_age_hours.
  */
 class CheckoutThankYouAccess
 {
@@ -29,18 +32,15 @@ class CheckoutThankYouAccess
     }
 
     /**
+     * Params da rota thank-you. CST NÃO entra na URL assinada — a assinatura é posse suficiente.
+     * Clientes que precisam do CST (pixel / upsell) recebem-no via props Inertia após autorização.
+     *
      * @param  array<string, mixed>  $extra
      * @return array<string, mixed>
      */
     public static function webRouteParams(Order $order, array $extra = []): array
     {
-        $params = array_merge(['order_id' => $order->id], $extra);
-        $token = self::sessionTokenForOrder($order);
-        if ($token !== null) {
-            $params['checkout_session_token'] = $token;
-        }
-
-        return $params;
+        return array_merge(['order_id' => $order->id], $extra);
     }
 
     /**
@@ -65,17 +65,8 @@ class CheckoutThankYouAccess
      */
     public static function apiRouteParams(Order $order): array
     {
-        $params = ['order_id' => $order->id];
-        if ($order->api_checkout_session_id) {
-            $token = ApiCheckoutSession::query()
-                ->whereKey($order->api_checkout_session_id)
-                ->value('session_token');
-            if (is_string($token) && $token !== '') {
-                $params['token'] = $token;
-            }
-        }
-
-        return $params;
+        // Assinatura relativa é posse; não embutir token da sessão API na query assinada.
+        return ['order_id' => $order->id];
     }
 
     public static function apiUrl(Order $order, ?\DateTimeInterface $expiresAt = null): string
@@ -133,6 +124,10 @@ class CheckoutThankYouAccess
             return false;
         }
 
+        if (! self::sessionWithinThankYouTtl($session->created_at)) {
+            return false;
+        }
+
         return true;
     }
 
@@ -168,6 +163,10 @@ class CheckoutThankYouAccess
             return false;
         }
 
+        if ($session->expires_at !== null && $session->expires_at->isPast()) {
+            return false;
+        }
+
         return true;
     }
 
@@ -185,6 +184,29 @@ class CheckoutThankYouAccess
         }
 
         return (int) $sessionTenantId === (int) $orderTenantId;
+    }
+
+    /**
+     * CST puro: janela desde created_at da sessão (default 48h). 0 = sem TTL (não recomendado).
+     */
+    private static function sessionWithinThankYouTtl(mixed $createdAt): bool
+    {
+        $maxAgeHours = (int) config('getfy.checkout_security.thank_you_cst_max_age_hours', 48);
+        if ($maxAgeHours <= 0) {
+            return true;
+        }
+
+        if ($createdAt === null) {
+            return false;
+        }
+
+        try {
+            $created = \Illuminate\Support\Carbon::parse($createdAt);
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return $created->greaterThanOrEqualTo(now()->subHours($maxAgeHours));
     }
 
     /**

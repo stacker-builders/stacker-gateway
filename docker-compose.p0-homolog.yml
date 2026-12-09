@@ -1,0 +1,123 @@
+# Homologação isolada P0 — NÃO usar volumes/portas do ambiente operacional.
+# Uso:
+#   docker compose -p stacker-p0-homolog -f docker-compose.p0-homolog.yml up -d
+#   docker compose -p stacker-p0-homolog -f docker-compose.p0-homolog.yml down -v
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "2"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: "no"
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: homolog_p0
+      POSTGRES_PASSWORD: homolog_p0_syn_only
+      POSTGRES_DB: stacker_p0_homolog
+    ports:
+      - "127.0.0.1:55450:5432"
+    volumes:
+      - stacker_p0_homolog_pg:/var/lib/postgresql/data
+    networks:
+      - stacker_p0_homolog_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U homolog_p0 -d stacker_p0_homolog"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: "no"
+    logging: *default-logging
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "127.0.0.1:16379:6379"
+    networks:
+      - stacker_p0_homolog_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis-queue:
+    image: redis:7-alpine
+    restart: "no"
+    logging: *default-logging
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:16380:6379"
+    volumes:
+      - stacker_p0_homolog_redis_queue:/data
+    networks:
+      - stacker_p0_homolog_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    image: getfy_app:dev
+    restart: "no"
+    logging: *default-logging
+    ports:
+      - "127.0.0.1:28085:80"
+    volumes:
+      - .:/var/www/html
+      # Vendor RO do workspace operacional (somente leitura) — sem copiar volume enorme.
+      - C:/Users/jamil/OneDrive/Desktop/STACKER-MAIN/stacker-gateway-main/vendor:/var/www/html/vendor:ro
+      - ./docker/php/uploads.ini:/usr/local/etc/php/conf.d/99-uploads.ini:ro
+      - ./docker/php/dev.ini:/usr/local/etc/php/conf.d/99-dev.ini:ro
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_KEY: base64:cDBfYXVkaXRfaG9tb2xvZ19zeW50aGV0aWNfa2V5XzEyMzQ=
+      APP_URL: http://127.0.0.1:28085
+      APP_INSTALLED: "false"
+      INSTALLER_ENABLED: "true"
+      INSTALLER_TOKEN: homolog-p0-synthetic-token-only
+      GETFY_DOCKER: "true"
+      GETFY_RUN_SETUP: "false"
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: stacker_p0_homolog
+      DB_USERNAME: homolog_p0
+      DB_PASSWORD: homolog_p0_syn_only
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_QUEUE_HOST: redis-queue
+      REDIS_QUEUE_PORT: 6379
+      CACHE_STORE: redis
+      QUEUE_CONNECTION: redis
+      SESSION_DRIVER: redis
+      MAIL_MAILER: array
+      STACKER_LICENSE_DISABLED: "1"
+      LOG_LEVEL: warning
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      redis-queue:
+        condition: service_healthy
+    networks:
+      - stacker_p0_homolog_net
+
+networks:
+  stacker_p0_homolog_net:
+    driver: bridge
+    internal: false
+    name: stacker_p0_homolog_net
+
+volumes:
+  stacker_p0_homolog_pg:
+    name: stacker_p0_homolog_pg
+  stacker_p0_homolog_redis_queue:
+    name: stacker_p0_homolog_redis_queue

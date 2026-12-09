@@ -234,6 +234,8 @@ return [
             'credential_keys' => [
                 ['key' => 'public_key', 'label' => 'Public Key', 'type' => 'text'],
                 ['key' => 'access_token', 'label' => 'Access Token', 'type' => 'password'],
+                // NEW-02 / P1.2: opcional — quando preenchido, x-signature inbound é validada (HMAC).
+                ['key' => 'webhook_secret', 'label' => 'Webhook Secret (assinatura secreta do painel MP — header x-signature)', 'type' => 'password', 'optional' => true],
                 ['key' => 'sandbox', 'label' => 'Usar sandbox (credenciais de teste)', 'type' => 'boolean'],
                 ['key' => 'mercadopago_admin_fee_pix_brl', 'label' => 'Taxa PIX paga ao Mercado Pago (R$ fixo)', 'type' => 'text', 'optional' => true],
                 ['key' => 'mercadopago_admin_fee_pix_percent', 'label' => 'Taxa PIX paga ao Mercado Pago (% entrada)', 'type' => 'text', 'optional' => true],
@@ -299,6 +301,7 @@ return [
             'credential_keys' => [
                 ['key' => 'secret_key', 'label' => 'Secret Key', 'type' => 'password'],
                 ['key' => 'public_key', 'label' => 'Public Key', 'type' => 'text'],
+                ['key' => 'webhook_secret', 'label' => 'Webhook signing secret (X-Hub-Signature)', 'type' => 'password', 'optional' => true, 'hint' => 'Segredo de assinatura do painel Pagar.me (não use a Secret Key da API). Quando preenchido, X-Hub-Signature torna-se obrigatória.'],
                 ['key' => 'sandbox', 'label' => 'Sandbox', 'type' => 'boolean'],
                 ['key' => 'pagarme_admin_fee_pix_brl', 'label' => 'Taxa PIX paga à Pagar.me (R$ fixo)', 'type' => 'text', 'optional' => true],
                 ['key' => 'pagarme_admin_fee_pix_percent', 'label' => 'Taxa PIX paga à Pagar.me (% entrada)', 'type' => 'text', 'optional' => true],

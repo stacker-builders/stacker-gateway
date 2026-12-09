@@ -128,6 +128,8 @@ return [
         'duplicate_pending_minutes' => max(1, (int) env('CHECKOUT_DUPLICATE_PENDING_MINUTES', 15)),
         'max_pending_per_email' => max(1, (int) env('CHECKOUT_MAX_PENDING_PER_EMAIL', 3)),
         'session_max_age_hours' => max(1, (int) env('CHECKOUT_SESSION_MAX_AGE_HOURS', 2)),
+        /** Posse thank-you via CST puro (sem assinatura): TTL alinhado à URL assinada (48h). 0 = desliga. */
+        'thank_you_cst_max_age_hours' => max(0, (int) env('CHECKOUT_THANK_YOU_CST_MAX_AGE_HOURS', 48)),
         'server_idempotency_ttl_seconds' => max(30, (int) env('CHECKOUT_SERVER_IDEMPOTENCY_TTL', 120)),
         'rate_limits' => [
             /** Boleto, pix_auto e demais métodos (exceto pix/cartão/wallets). */

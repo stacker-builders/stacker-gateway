@@ -7,6 +7,7 @@ use App\Http\Controllers\Concerns\HandlesLoginTotpChallenge;
 use App\Http\Controllers\Concerns\ValidatesAuthTurnstile;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\Auth\CredentialSessionRevoker;
 use App\Services\Platform\PlatformTotpService;
 use App\Services\PlatformAuditService;
 use App\Support\LoginTurnstileSettings;
@@ -68,6 +69,7 @@ class LoginController extends Controller
             }
 
             $request->session()->regenerate();
+            CredentialSessionRevoker::stampSession($request, $user);
 
             PlatformAuditService::log('platform.auth.login', [
                 'email' => $user->email,

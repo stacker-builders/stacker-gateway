@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\Auth\CredentialSessionRevoker;
 use App\Support\DemoMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -34,6 +35,7 @@ class DemoLoginController extends Controller
 
         Auth::login($user);
         $request->session()->regenerate();
+        CredentialSessionRevoker::stampSession($request, $user);
 
         return redirect()->intended($redirectTo);
     }

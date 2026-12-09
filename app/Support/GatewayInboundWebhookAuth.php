@@ -234,6 +234,209 @@ final class GatewayInboundWebhookAuth
         return false;
     }
 
+    /**
+     * Mercado Pago (NEW-02 / P1.2 + residual): autenticação alinhada ao secret configurado.
+     *
+     * - Sem webhook_secret em nenhuma credencial MP → true (compat WL/IPN; paid só via reconfirm API).
+     * - Com webhook_secret configurado → x-signature obrigatória e HMAC válido (ts/v1).
+     * - Ausência ou invalidade de assinatura com secret → false (não contorna autenticação).
+     *
+     * @see https://www.mercadopago.com.br/developers/pt/docs/your-integrations/notifications/webhooks
+     */
+    public static function verifyMercadoPago(Request $request, ?int $tenantId = null): bool
+    {
+        $secrets = self::mercadopagoWebhookSecrets($tenantId);
+        $xSignature = $request->header('x-signature') ?? $request->header('X-Signature');
+        $hasSignature = is_string($xSignature) && trim($xSignature) !== '';
+
+        if ($secrets === []) {
+            if ($hasSignature) {
+                Log::warning('GatewayInboundWebhookAuth: Mercado Pago x-signature presente sem webhook_secret configurado', [
+                    'tenant_id' => $tenantId,
+                ]);
+            }
+
+            // Sem secret: não há prova configurável; processamento segue dependendo de reconfirm.
+            return true;
+        }
+
+        // Secret configurado ⇒ assinatura obrigatória (ausente = bypass indevido).
+        if (! $hasSignature) {
+            Log::warning('GatewayInboundWebhookAuth: Mercado Pago webhook_secret configurado sem x-signature', [
+                'tenant_id' => $tenantId,
+            ]);
+
+            return false;
+        }
+
+        $parsed = self::parseMercadoPagoSignatureHeader($xSignature);
+        if ($parsed === null) {
+            return false;
+        }
+
+        $xRequestId = $request->header('x-request-id') ?? $request->header('X-Request-Id');
+        $xRequestId = is_string($xRequestId) ? trim($xRequestId) : '';
+
+        $dataId = self::mercadopagoDataIdFromRequest($request);
+        $manifest = self::buildMercadoPagoManifest($dataId, $xRequestId, $parsed['ts']);
+
+        if (! self::mercadopagoTimestampAcceptable($parsed['ts'])) {
+            Log::warning('GatewayInboundWebhookAuth: Mercado Pago x-signature ts fora da tolerância', [
+                'tenant_id' => $tenantId,
+            ]);
+
+            return false;
+        }
+
+        foreach ($secrets as $secret) {
+            $expected = hash_hmac('sha256', $manifest, $secret);
+            if (hash_equals($expected, $parsed['v1'])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function mercadopagoWebhookSecrets(?int $preferTenantId = null): array
+    {
+        $seen = [];
+        $out = [];
+
+        $push = function (?string $secret) use (&$seen, &$out): void {
+            if (! is_string($secret)) {
+                return;
+            }
+            $secret = trim($secret);
+            if ($secret === '' || isset($seen[$secret])) {
+                return;
+            }
+            $seen[$secret] = true;
+            $out[] = $secret;
+        };
+
+        if ($preferTenantId !== null) {
+            $push(self::webhookSecret('mercadopago', $preferTenantId));
+        }
+        $push(self::webhookSecret('mercadopago', null));
+
+        $query = GatewayCredential::query()
+            ->where('gateway_slug', 'mercadopago')
+            ->where('is_connected', true);
+        foreach ($query->get() as $credential) {
+            if (! $credential->isEnabledForPayments()) {
+                continue;
+            }
+            $creds = $credential->getDecryptedCredentials();
+            $secret = $creds['webhook_secret'] ?? null;
+            $push(is_string($secret) ? $secret : null);
+        }
+
+        return $out;
+    }
+
+    /**
+     * @return array{ts: string, v1: string}|null
+     */
+    public static function parseMercadoPagoSignatureHeader(string $header): ?array
+    {
+        $ts = null;
+        $v1 = null;
+        foreach (explode(',', $header) as $part) {
+            $part = trim($part);
+            if ($part === '' || ! str_contains($part, '=')) {
+                continue;
+            }
+            [$k, $v] = array_map('trim', explode('=', $part, 2));
+            $k = strtolower($k);
+            if ($k === 'ts') {
+                $ts = $v;
+            } elseif ($k === 'v1') {
+                $v1 = strtolower($v);
+            }
+        }
+
+        if (! is_string($ts) || $ts === '' || ! ctype_digit($ts)) {
+            return null;
+        }
+        if (! is_string($v1) || $v1 === '' || ! ctype_xdigit($v1)) {
+            return null;
+        }
+
+        return ['ts' => $ts, 'v1' => $v1];
+    }
+
+    public static function buildMercadoPagoManifest(string $dataId, string $requestId, string $ts): string
+    {
+        $parts = [];
+        if ($dataId !== '') {
+            $parts[] = 'id:'.$dataId;
+        }
+        if ($requestId !== '') {
+            $parts[] = 'request-id:'.$requestId;
+        }
+        $parts[] = 'ts:'.$ts;
+
+        return implode(';', $parts).';';
+    }
+
+    public static function mercadopagoDataIdFromRequest(Request $request): string
+    {
+        $fromQuery = $request->query('data.id');
+        if (is_string($fromQuery) && $fromQuery !== '') {
+            return self::normalizeMercadoPagoDataId($fromQuery);
+        }
+
+        $data = $request->input('data');
+        if (is_array($data) && isset($data['id']) && $data['id'] !== null && $data['id'] !== '') {
+            return self::normalizeMercadoPagoDataId((string) $data['id']);
+        }
+
+        $rootId = $request->input('id');
+        $type = strtolower(trim((string) $request->input('type', '')));
+        if ($rootId !== null && $rootId !== '' && ($type === 'payment' || $type === '')) {
+            return self::normalizeMercadoPagoDataId((string) $rootId);
+        }
+
+        $topic = strtolower(trim((string) ($request->query('topic') ?? $request->input('topic') ?? '')));
+        $queryId = $request->query('id') ?? $request->input('id');
+        if ($topic === 'payment' && $queryId !== null && $queryId !== '') {
+            return self::normalizeMercadoPagoDataId((string) $queryId);
+        }
+
+        return '';
+    }
+
+    public static function normalizeMercadoPagoDataId(string $dataId): string
+    {
+        $dataId = trim($dataId);
+        // IDs alfanuméricos (ex.: ORD…) devem entrar em minúsculas no manifest.
+        if ($dataId !== '' && preg_match('/[A-Za-z]/', $dataId) === 1) {
+            return strtolower($dataId);
+        }
+
+        return $dataId;
+    }
+
+    public static function mercadopagoTimestampAcceptable(string $ts): bool
+    {
+        $tolerance = (int) config('webhooks.mercadopago.signature_tolerance_seconds', 900);
+        if ($tolerance <= 0) {
+            return true;
+        }
+
+        $value = (int) $ts;
+        // MP documenta ts em segundos; tolerar milissegundos se valor for grande.
+        if ($value > 1_000_000_000_000) {
+            $value = (int) floor($value / 1000);
+        }
+
+        return abs(time() - $value) <= $tolerance;
+    }
+
     public static function webhookSecret(string $gatewaySlug, ?int $tenantId): ?string
     {
         $credential = GatewayCredential::resolveForPayment($tenantId, $gatewaySlug);
