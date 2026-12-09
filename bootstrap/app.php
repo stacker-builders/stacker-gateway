@@ -38,6 +38,12 @@ return Application::configure(basePath: dirname(__DIR__))
             return url('/login');
         });
 
+        // Cookies do instalador são emitidos via setcookie() standalone (não cifrados pelo Laravel).
+        $middleware->encryptCookies(except: [
+            \App\Support\InstallerGuard::COOKIE_INSTALLER,
+            \App\Support\InstallerGuard::COOKIE_ADMIN_BOOTSTRAP,
+        ]);
+
         // Webhooks recebem POST de gateways externos sem CSRF token
         // Checkout pixel mirror usa sendBeacon + checkout_session_token (público, throttled)
         $middleware->validateCsrfTokens(except: [
@@ -250,6 +256,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command($logsPrune)->everySixHours();
         $schedule->command('queue:prune-failed --hours=168')->dailyAt('04:00');
         $schedule->command('inbound-webhooks:prune --days=14')->dailyAt('04:15');
+        $schedule->command('gateway-webhooks:prune-receipts --days=90')->dailyAt('04:17');
         $schedule->command('model:prune', [
             '--model' => [\App\Models\MemberStudentActivityLog::class],
         ])->dailyAt('04:20');

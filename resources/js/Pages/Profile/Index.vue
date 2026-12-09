@@ -725,6 +725,7 @@ function cancelConversion() {
             :totp_enabled="totp_enabled"
             begin-url="/seguranca/totp/iniciar"
             confirm-url="/seguranca/totp/confirmar"
+            cancel-url="/seguranca/totp/cancelar"
             disable-url="/seguranca/totp/desativar"
             context="seller"
         />

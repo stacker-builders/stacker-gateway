@@ -23,10 +23,13 @@ abstract class TestCase extends BaseTestCase
         $driver = (string) config("database.connections.{$connection}.driver");
         $database = (string) config("database.connections.{$connection}.database");
         $isSqliteMemory = $driver === 'sqlite' && ($database === ':memory:' || $database === '');
+        // Postgres descartável isolado (ex.: P0.2 concorrência) — nunca o DB operacional.
+        $isDisposablePg = $driver === 'pgsql'
+            && (str_starts_with($database, 'stacker_p0') || str_ends_with($database, '_test_iso'));
 
-        if (! $isSqliteMemory) {
+        if (! $isSqliteMemory && ! $isDisposablePg) {
             throw new \RuntimeException(
-                "Testes recusados: RefreshDatabase limparia {$driver}/{$database}. Use sqlite :memory: (phpunit.xml) para preservar o banco local."
+                "Testes recusados: RefreshDatabase limparia {$driver}/{$database}. Use sqlite :memory: (phpunit.xml) ou Postgres descartável stacker_p0* para preservar o banco local."
             );
         }
 

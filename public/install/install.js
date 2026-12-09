@@ -1,15 +1,41 @@
 (function () {
-    // Test DB connection
+    // Test DB connection — credentials: 'same-origin' envia cookie HttpOnly do instalador.
     const btnTest = document.getElementById('btn-test-db');
     const formDb = document.getElementById('form-database');
     const resultEl = document.getElementById('db-test-result');
     const formApp = document.getElementById('form-app');
 
+    const installFetch = (body) => fetch('api.php', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: JSON.stringify(body)
+    });
+
+    const connSelect = document.getElementById('db_connection');
+    const portInput = document.getElementById('db_port');
+    if (connSelect && portInput) {
+        const syncPort = () => {
+            const v = (connSelect.value || 'pgsql').toLowerCase();
+            if (v === 'pgsql' && (portInput.value === '3306' || portInput.value === '')) {
+                portInput.value = '5432';
+            } else if (v === 'mysql' && (portInput.value === '5432' || portInput.value === '')) {
+                portInput.value = '3306';
+            }
+        };
+        connSelect.addEventListener('change', syncPort);
+        syncPort();
+    }
+
     if (btnTest && formDb && resultEl) {
         btnTest.addEventListener('click', async function () {
             const get = (name) => (formDb.querySelector('[name="' + name + '"]')?.value || '').trim();
+            const connection = (get('db_connection') || 'pgsql').toLowerCase();
             const host = get('db_host') || '127.0.0.1';
-            const port = get('db_port') || '3306';
+            const port = get('db_port') || (connection === 'pgsql' ? '5432' : '3306');
             const database = get('db_database');
             const username = get('db_username');
             const password = get('db_password');
@@ -23,17 +49,14 @@
             btnTest.textContent = 'Testando...';
             resultEl.classList.add('hidden');
             try {
-                const r = await fetch('api.php', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-                    body: JSON.stringify({
-                        action: 'test-db',
-                        db_host: host,
-                        db_port: port,
-                        db_database: database,
-                        db_username: username,
-                        db_password: password
-                    })
+                const r = await installFetch({
+                    action: 'test-db',
+                    db_connection: connection,
+                    db_host: host,
+                    db_port: port,
+                    db_database: database,
+                    db_username: username,
+                    db_password: password
                 });
                 const text = await r.text();
                 let data;
@@ -76,6 +99,7 @@
             const formData = new FormData(formApp);
             const baseData = {
                 action: 'install-step',
+                db_connection: formData.get('db_connection') || 'pgsql',
                 db_host: formData.get('db_host'),
                 db_port: formData.get('db_port'),
                 db_database: formData.get('db_database'),
@@ -100,11 +124,7 @@
             const hints = ['Pode levar 2–5 min na primeira vez. Aguarde.', '', '', ''];
 
             const callStep = async (step) => {
-                const r = await fetch('api.php', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-                    body: JSON.stringify({ ...baseData, step })
-                });
+                const r = await installFetch({ ...baseData, step });
                 const text = await r.text();
                 let res;
                 try {
@@ -140,12 +160,20 @@
                         return;
                     }
                     if (barEl) barEl.style.width = step * 25 + '%';
+                    if (step === 4 && res.redirect) {
+                        if (barEl) barEl.style.width = '100%';
+                        if (statusEl) statusEl.textContent = 'Concluído!';
+                        if (progressInner) progressInner.classList.add('hidden');
+                        if (okEl) okEl.classList.remove('hidden');
+                        setTimeout(() => { window.location.href = res.redirect; }, 1500);
+                        return;
+                    }
                 }
                 if (barEl) barEl.style.width = '100%';
                 if (statusEl) statusEl.textContent = 'Concluído!';
                 if (progressInner) progressInner.classList.add('hidden');
                 if (okEl) okEl.classList.remove('hidden');
-                setTimeout(() => { window.location.href = '/'; }, 1500);
+                setTimeout(() => { window.location.href = '/criar-admin'; }, 1500);
             } catch (err) {
                 if (errEl) {
                     errEl.textContent = 'Erro: ' + (err.message || 'Falha na requisição.');

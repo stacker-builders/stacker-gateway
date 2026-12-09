@@ -132,7 +132,10 @@ class LoginTotpTest extends TestCase
         $code = $this->totpCodeForSecret($setup['secret']);
 
         $this->actingAs($seller)
-            ->post(route('security.totp.confirm'), ['totp_code' => $code])
+            ->post(route('security.totp.confirm'), [
+                'totp_code' => $code,
+                'current_password' => 'password',
+            ])
             ->assertRedirect(route('profile.index'))
             ->assertSessionHas('success');
 

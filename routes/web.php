@@ -278,7 +278,9 @@ Route::post('/api-checkout/pay', [\App\Http\Controllers\ApiCheckoutController::c
     ->name('api-checkout.process')
     ->middleware(['throttle:checkout-pay', 'throttle:checkout-pix', 'throttle:checkout-pix-email', 'throttle:checkout-card']);
 Route::get('/api-checkout/card-confirm', [\App\Http\Controllers\ApiCheckoutController::class, 'cardConfirm'])->name('api-checkout.card-confirm');
-Route::get('/api-checkout/obrigado', [\App\Http\Controllers\ApiCheckoutController::class, 'thankYou'])->name('api-checkout.thank-you');
+Route::get('/api-checkout/obrigado', [\App\Http\Controllers\ApiCheckoutController::class, 'thankYou'])
+    ->name('api-checkout.thank-you')
+    ->middleware('throttle:checkout-thank-you');
 
 Route::get('/coproducao/convite/{token}', [\App\Http\Controllers\CoproductionInviteController::class, 'show'])
     ->name('coproduction.invite.show')
@@ -346,7 +348,9 @@ Route::post('/checkout/validate-coupon', [\App\Http\Controllers\CheckoutControll
 
 Route::get('/checkout/upsell', [\App\Http\Controllers\UpsellController::class, 'upsellPage'])->name('checkout.upsell');
 Route::get('/checkout/downsell', [\App\Http\Controllers\UpsellController::class, 'downsellPage'])->name('checkout.downsell');
-Route::get('/checkout/obrigado', [\App\Http\Controllers\UpsellController::class, 'thankYouPage'])->name('checkout.thank-you');
+Route::get('/checkout/obrigado', [\App\Http\Controllers\UpsellController::class, 'thankYouPage'])
+    ->name('checkout.thank-you')
+    ->middleware('throttle:checkout-thank-you');
 Route::get('/a/{ref}', [\App\Http\Controllers\DeliverableAccessController::class, 'show'])
     ->where('ref', '[a-z0-9]{12}')
     ->middleware('throttle:60,1')
@@ -422,9 +426,10 @@ Route::prefix('plataforma')->name('plataforma.')->group(function () {
         Route::get('/meu-perfil', [\App\Http\Controllers\Platform\ProfileController::class, 'index'])->name('profile.index');
         Route::post('/meu-perfil', [\App\Http\Controllers\Platform\ProfileController::class, 'update'])->name('profile.update');
         Route::put('/meu-perfil/senha', [\App\Http\Controllers\Platform\ProfileController::class, 'updatePassword'])->name('profile.update-password');
-        Route::post('/seguranca/totp/iniciar', [\App\Http\Controllers\TotpSecurityController::class, 'beginTotp'])->name('security.totp.begin');
-        Route::post('/seguranca/totp/confirmar', [\App\Http\Controllers\TotpSecurityController::class, 'confirmTotp'])->name('security.totp.confirm');
-        Route::post('/seguranca/totp/desativar', [\App\Http\Controllers\TotpSecurityController::class, 'disableTotp'])->name('security.totp.disable');
+        Route::post('/seguranca/totp/iniciar', [\App\Http\Controllers\TotpSecurityController::class, 'beginTotp'])->middleware('throttle:10,1')->name('security.totp.begin');
+        Route::post('/seguranca/totp/confirmar', [\App\Http\Controllers\TotpSecurityController::class, 'confirmTotp'])->middleware('throttle:10,1')->name('security.totp.confirm');
+        Route::post('/seguranca/totp/cancelar', [\App\Http\Controllers\TotpSecurityController::class, 'cancelTotpEnrollment'])->middleware('throttle:10,1')->name('security.totp.cancel');
+        Route::post('/seguranca/totp/desativar', [\App\Http\Controllers\TotpSecurityController::class, 'disableTotp'])->middleware('throttle:10,1')->name('security.totp.disable');
         Route::get('/app', [\App\Http\Controllers\Platform\AppController::class, 'index'])->name('app.index');
         Route::get('/app/data', [\App\Http\Controllers\Platform\AppController::class, 'data'])->name('app.data');
         Route::put('/app', [\App\Http\Controllers\Platform\AppController::class, 'update'])->name('app.update');
@@ -951,9 +956,10 @@ Route::middleware(['auth', 'admin.tenant', 'seller.panel', 'stacker.license', 'r
     Route::post('/meu-perfil/migrar-para-cnpj', [\App\Http\Controllers\PjConversionController::class, 'start'])->middleware('throttle:10,1')->name('profile.pj-conversion.start');
     Route::post('/meu-perfil/migrar-para-cnpj/consultar', [\App\Http\Controllers\PjConversionController::class, 'lookupCnpj'])->middleware('throttle:20,1')->name('profile.pj-conversion.lookup');
     Route::post('/meu-perfil/migrar-para-cnpj/cancelar', [\App\Http\Controllers\PjConversionController::class, 'cancel'])->middleware('throttle:10,1')->name('profile.pj-conversion.cancel');
-    Route::post('/seguranca/totp/iniciar', [\App\Http\Controllers\TotpSecurityController::class, 'beginTotp'])->name('security.totp.begin');
-    Route::post('/seguranca/totp/confirmar', [\App\Http\Controllers\TotpSecurityController::class, 'confirmTotp'])->name('security.totp.confirm');
-    Route::post('/seguranca/totp/desativar', [\App\Http\Controllers\TotpSecurityController::class, 'disableTotp'])->name('security.totp.disable');
+    Route::post('/seguranca/totp/iniciar', [\App\Http\Controllers\TotpSecurityController::class, 'beginTotp'])->middleware('throttle:10,1')->name('security.totp.begin');
+    Route::post('/seguranca/totp/confirmar', [\App\Http\Controllers\TotpSecurityController::class, 'confirmTotp'])->middleware('throttle:10,1')->name('security.totp.confirm');
+    Route::post('/seguranca/totp/cancelar', [\App\Http\Controllers\TotpSecurityController::class, 'cancelTotpEnrollment'])->middleware('throttle:10,1')->name('security.totp.cancel');
+    Route::post('/seguranca/totp/desativar', [\App\Http\Controllers\TotpSecurityController::class, 'disableTotp'])->middleware('throttle:10,1')->name('security.totp.disable');
 
     Route::get('/dashboard', [\App\Http\Controllers\DashboardController::class, '__invoke'])
         ->middleware('team.permission:dashboard.view')

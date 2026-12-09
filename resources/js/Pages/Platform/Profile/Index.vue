@@ -22,8 +22,14 @@ const avatarPreview = ref(null);
 const profileForm = useForm({
     name: props.user.name,
     email: props.user.email,
+    current_password: '',
+    totp_code: '',
     avatar: null,
 });
+
+const emailChanged = computed(() =>
+    String(profileForm.email || '').trim().toLowerCase() !== String(props.user.email || '').trim().toLowerCase()
+);
 
 const passwordForm = useForm({
     current_password: '',
@@ -154,6 +160,38 @@ function submitPassword() {
                             </p>
                         </div>
 
+                        <div v-if="emailChanged" class="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950/30">
+                            <p class="text-xs text-amber-800 dark:text-amber-200">
+                                Alterar o e-mail exige a senha atual{{ totp_enabled ? ' e o código 2FA' : '' }}.
+                            </p>
+                            <div>
+                                <label class="block text-sm font-medium text-zinc-700 dark:text-zinc-300">Senha atual</label>
+                                <input
+                                    v-model="profileForm.current_password"
+                                    type="password"
+                                    autocomplete="current-password"
+                                    class="mt-1.5 block w-full rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-sm dark:border-zinc-600 dark:bg-zinc-800"
+                                />
+                                <p v-if="profileForm.errors.current_password" class="mt-1 text-sm text-red-600">
+                                    {{ profileForm.errors.current_password }}
+                                </p>
+                            </div>
+                            <div v-if="totp_enabled">
+                                <label class="block text-sm font-medium text-zinc-700 dark:text-zinc-300">Código 2FA</label>
+                                <input
+                                    v-model="profileForm.totp_code"
+                                    type="text"
+                                    inputmode="numeric"
+                                    maxlength="6"
+                                    autocomplete="one-time-code"
+                                    class="mt-1.5 block w-full rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-sm tracking-widest dark:border-zinc-600 dark:bg-zinc-800"
+                                />
+                                <p v-if="profileForm.errors.totp_code" class="mt-1 text-sm text-red-600">
+                                    {{ profileForm.errors.totp_code }}
+                                </p>
+                            </div>
+                        </div>
+
                         <Button type="submit" class="w-full sm:w-auto" :disabled="profileForm.processing">
                             <Loader2 v-if="profileForm.processing" class="mr-2 h-4 w-4 animate-spin" />
                             Salvar alterações
@@ -238,6 +276,7 @@ function submitPassword() {
             :totp_enabled="totp_enabled"
             begin-url="/plataforma/seguranca/totp/iniciar"
             confirm-url="/plataforma/seguranca/totp/confirmar"
+            cancel-url="/plataforma/seguranca/totp/cancelar"
             disable-url="/plataforma/seguranca/totp/desativar"
             context="platform"
         />

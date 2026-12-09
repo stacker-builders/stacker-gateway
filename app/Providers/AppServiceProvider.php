@@ -6,6 +6,7 @@ use App\Events\BoletoGenerated;
 use App\Services\OutboundEmailRecorder;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\Events\MessageSent;
+use App\Events\OrderCancelled;
 use App\Events\OrderCompleted;
 use App\Events\OrderPending;
 use App\Events\OrderRefunded;
@@ -24,6 +25,7 @@ use App\Listeners\HandleTelegramAccessOnSubscriptionCancelled;
 use App\Listeners\RevokeTelegramAccessOnOrderRefunded;
 use App\Listeners\RevokeTelegramAccessOnOrderRejected;
 use App\Listeners\IncrementCouponUsageOnOrderCompleted;
+use App\Listeners\ReleaseCouponReservationOnOrderTerminal;
 use App\Listeners\MetaConversionsEventSubscriber;
 use App\Listeners\NotifyCoproducersOnOrderCompleted;
 use App\Listeners\RecordAffiliateCommissionOnOrderCompleted;
@@ -264,6 +266,10 @@ class AppServiceProvider extends ServiceProvider
                 ->by($request->ip());
         });
 
+        RateLimiter::for('checkout-thank-you', function (Request $request) {
+            return Limit::perMinute(30)->by('checkout-thank-you:'.$request->ip());
+        });
+
         Queue::after(function (): void {
             Cache::put('queue_heartbeat', now()->toIso8601String(), now()->addMinutes(5));
         });
@@ -287,6 +293,8 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(OrderCompleted::class, GrantTelegramAccessOnOrderCompleted::class);
         Event::listen(OrderCompleted::class, SendAccessEmailOnOrderCompleted::class);
         Event::listen(OrderCompleted::class, SendPlatformGa4PurchaseOnOrderCompleted::class);
+        Event::listen(OrderCancelled::class, [ReleaseCouponReservationOnOrderTerminal::class, 'handleCancelled']);
+        Event::listen(OrderRejected::class, [ReleaseCouponReservationOnOrderTerminal::class, 'handleRejected']);
         Event::listen(OrderRejected::class, RevokeProductAccessOnOrderRejected::class);
         Event::listen(OrderRejected::class, RevokeTelegramAccessOnOrderRejected::class);
         Event::listen(OrderRefunded::class, RevokeTelegramAccessOnOrderRefunded::class);

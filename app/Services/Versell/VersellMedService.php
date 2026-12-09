@@ -52,6 +52,90 @@ class VersellMedService
     }
 
     /**
+     * Webhook MED: só aplica hold/carteira após GET autenticado /infractions/{id}.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public function syncFromWebhookWithReconfirm(array $payload): ?MedDispute
+    {
+        $hint = $this->normalizeInfraction($payload);
+        $infractionId = $hint['id'];
+        if ($infractionId === '') {
+            Log::info('VersellMed: webhook sem id de infração', [
+                'gateway' => 'versell',
+                'keys' => array_keys($payload),
+            ]);
+
+            return null;
+        }
+
+        $remote = $this->fetchInfractionById($infractionId);
+        if ($remote === null) {
+            Log::warning('VersellMed: reconfirmação de infração indisponível (fail-closed)', [
+                'gateway' => 'versell',
+                'infraction_id' => $infractionId,
+            ]);
+
+            return null;
+        }
+
+        return $this->syncFromInfractionPayload($remote);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function fetchInfractionById(string $infractionId): ?array
+    {
+        $infractionId = trim($infractionId);
+        if ($infractionId === '') {
+            return null;
+        }
+
+        $credential = GatewayCredential::resolveForPayment(null, 'versell');
+        if ($credential === null || ! $credential->is_connected) {
+            return null;
+        }
+        $credentials = $credential->getDecryptedCredentials();
+        if (! VersellCredentials::isCashOutReady($credentials)) {
+            return null;
+        }
+
+        try {
+            $response = $this->client->request(
+                VersellCredentials::API_CASH_OUT,
+                $credentials,
+                'GET',
+                '/infractions/'.rawurlencode($infractionId)
+            );
+        } catch (\Throwable $e) {
+            Log::warning('VersellMed: GET infração falhou', [
+                'gateway' => 'versell',
+                'infraction_id' => $infractionId,
+                'error' => mb_substr($e->getMessage(), 0, 300),
+            ]);
+
+            return null;
+        }
+
+        if (! $response->successful()) {
+            return null;
+        }
+
+        $json = $response->json();
+        if (! is_array($json)) {
+            return null;
+        }
+
+        // Envelope { data: {...} } ou objeto direto.
+        if (isset($json['data']) && is_array($json['data']) && ! array_is_list($json['data'])) {
+            return $json['data'];
+        }
+
+        return $json;
+    }
+
+    /**
      * @param  array<string, mixed>  $payload  body do webhook ou item da API
      */
     public function syncFromInfractionPayload(array $payload): ?MedDispute

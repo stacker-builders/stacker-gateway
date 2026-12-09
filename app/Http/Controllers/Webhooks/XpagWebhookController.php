@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Webhooks;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\Withdrawal;
-use App\Services\MerchantWithdrawalService;
+use App\Services\Payout\PayoutWebhookGuard;
+use App\Support\GatewayInboundWebhookAuth;
+use App\Support\GatewayWebhookEventDedup;
 use App\Support\PaymentWebhookDispatcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -46,7 +48,7 @@ class XpagWebhookController extends Controller
         }
 
         if ($type === 'cashout') {
-            return $this->handleCashout($payload, $status);
+            return $this->handleCashout($request, $payload, $status);
         }
 
         if ($type === 'cashin') {
@@ -55,7 +57,7 @@ class XpagWebhookController extends Controller
                 return response()->json(['received' => true, 'ignored' => true]);
             }
 
-            return $this->handleCashin($payload, $status);
+            return $this->handleCashin($request, $payload, $status);
         }
 
         return response()->json(['received' => true, 'ignored' => true]);
@@ -64,7 +66,7 @@ class XpagWebhookController extends Controller
     /**
      * @param  array<string, mixed>  $payload
      */
-    private function handleCashin(array $payload, string $status): JsonResponse
+    private function handleCashin(Request $request, array $payload, string $status): JsonResponse
     {
         $transactionId = trim((string) ($payload['transaction_id'] ?? $payload['request_number'] ?? ''));
         $externalId = trim((string) ($payload['external_id'] ?? ''));
@@ -80,17 +82,34 @@ class XpagWebhookController extends Controller
             return response()->json(['received' => true]);
         }
 
-        if (in_array($status, ['confirmed', 'paid'], true)) {
-            $id = $transactionId !== '' ? $transactionId : (string) $order->gateway_id;
-            if ($id !== '' && ((string) $order->gateway !== 'xpag' || (string) $order->gateway_id !== $id)) {
-                $order->update([
-                    'gateway' => 'xpag',
-                    'gateway_id' => $id,
-                ]);
-            }
-            PaymentWebhookDispatcher::dispatch('xpag', $id, 'order.paid', 'paid', $payload);
+        if (! GatewayInboundWebhookAuth::verifyXpag($request, $order->tenant_id)) {
+            return response()->json(['message' => 'Unauthorized'], 401);
+        }
 
-            return response()->json(['received' => true]);
+        $dedupKey = 'cashin:'.($payload['e2e'] ?? $transactionId ?: $externalId).':'.$status;
+        $scope = GatewayWebhookEventDedup::defaultScope((int) $order->tenant_id, 'xpag:tenant:'.$order->tenant_id);
+        if (! GatewayWebhookEventDedup::begin('xpag', (string) $dedupKey, $scope)) {
+            return response()->json(['received' => true, 'duplicate' => true]);
+        }
+
+        try {
+            if (in_array($status, ['confirmed', 'paid'], true)) {
+                $id = $transactionId !== '' ? $transactionId : (string) $order->gateway_id;
+                if ($id !== '' && ((string) $order->gateway !== 'xpag' || (string) $order->gateway_id !== $id)) {
+                    $order->update([
+                        'gateway' => 'xpag',
+                        'gateway_id' => $id,
+                    ]);
+                }
+                PaymentWebhookDispatcher::dispatch('xpag', $id, 'order.paid', 'paid', $payload);
+                GatewayWebhookEventDedup::release('xpag', (string) $dedupKey, $scope);
+
+                return response()->json(['received' => true]);
+            }
+            GatewayWebhookEventDedup::release('xpag', (string) $dedupKey, $scope);
+        } catch (\Throwable $e) {
+            GatewayWebhookEventDedup::release('xpag', (string) $dedupKey, $scope, $e->getMessage());
+            throw $e;
         }
 
         return response()->json(['received' => true, 'ignored' => true]);
@@ -99,7 +118,7 @@ class XpagWebhookController extends Controller
     /**
      * @param  array<string, mixed>  $payload
      */
-    private function handleCashout(array $payload, string $status): JsonResponse
+    private function handleCashout(Request $request, array $payload, string $status): JsonResponse
     {
         $transactionId = trim((string) ($payload['e2e'] ?? $payload['transaction_id'] ?? ''));
         $externalId = trim((string) ($payload['external_id'] ?? ''));
@@ -115,15 +134,53 @@ class XpagWebhookController extends Controller
             return response()->json(['received' => true]);
         }
 
-        if (in_array($status, ['completed', 'paid', 'success'], true)
-            && in_array($withdrawal->status, ['pending', 'processing'], true)) {
-            MerchantWithdrawalService::markPaid($withdrawal->fresh());
-        } elseif ($status === 'failed' && in_array($withdrawal->status, ['pending', 'processing'], true)) {
-            $reason = trim((string) ($payload['fail_reason'] ?? 'Payout XPag falhou (webhook failed).'));
-            MerchantWithdrawalService::markFailed($withdrawal->fresh(), $reason);
+        if (! GatewayInboundWebhookAuth::verifyXpag($request, $withdrawal->tenant_id)) {
+            return response()->json(['message' => 'Unauthorized'], 401);
         }
 
-        return response()->json(['received' => true]);
+        $dedupKey = 'cashout:'.($payload['e2e'] ?? $transactionId ?: $externalId).':'.$status.':'.$withdrawal->id;
+        $scope = GatewayWebhookEventDedup::defaultScope((int) $withdrawal->tenant_id, 'xpag:tenant:'.$withdrawal->tenant_id);
+        if (! GatewayWebhookEventDedup::begin('xpag', (string) $dedupKey, $scope)) {
+            return response()->json(['received' => true, 'duplicate' => true]);
+        }
+
+        $claimed = in_array($status, ['completed', 'paid', 'success'], true)
+            ? 'paid'
+            : ($status === 'failed' ? 'failed' : '');
+
+        if ($claimed === '') {
+            GatewayWebhookEventDedup::release('xpag', (string) $dedupKey, $scope);
+
+            return response()->json(['received' => true, 'ignored' => true]);
+        }
+
+        try {
+            $reason = trim((string) ($payload['fail_reason'] ?? 'Payout XPag falhou (webhook failed).'));
+            $result = PayoutWebhookGuard::applyConfirmedStatus(
+                $withdrawal->fresh(),
+                'xpag',
+                $claimed,
+                $reason,
+                [
+                    'amount' => $payload['amount'] ?? null,
+                    'currency' => $payload['currency'] ?? 'BRL',
+                ]
+            );
+            if (! empty($result['applied']) || ($result['result'] ?? null) === 'rejected') {
+                GatewayWebhookEventDedup::complete('xpag', (string) $dedupKey, scope: $scope);
+            } else {
+                GatewayWebhookEventDedup::release('xpag', (string) $dedupKey, $scope);
+            }
+        } catch (\Throwable $e) {
+            GatewayWebhookEventDedup::release('xpag', (string) $dedupKey, $scope, $e->getMessage());
+            throw $e;
+        }
+
+        return response()->json([
+            'received' => true,
+            'applied' => $result['applied'],
+            'result' => $result['result'],
+        ]);
     }
 
     private function findOrder(string $transactionId, string $externalId): ?Order

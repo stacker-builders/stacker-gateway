@@ -19,7 +19,7 @@ class VersellWebhookBootstrapService
 
     /**
      * @param  array<string, mixed>  $credentials
-     * @return array{ok: bool, warning: ?string}
+     * @return array{ok: bool, warning: ?string, credentials?: array<string, mixed>}
      */
     public function bootstrap(array $credentials): array
     {
@@ -34,6 +34,9 @@ class VersellWebhookBootstrapService
         if (! empty($cashOut['warning'])) {
             $warnings[] = $cashOut['warning'];
         }
+        if (is_array($cashOut['credentials'] ?? null)) {
+            $credentials = $cashOut['credentials'];
+        }
 
         $pixAuto = $this->bootstrapPixAutomatico($credentials);
         if (! empty($pixAuto['warning'])) {
@@ -45,6 +48,7 @@ class VersellWebhookBootstrapService
         return [
             'ok' => ($cashIn['ok'] ?? false) || ($cashOut['ok'] ?? false) || ($pixAuto['ok'] ?? false),
             'warning' => $warning,
+            'credentials' => $credentials,
         ];
     }
 
@@ -103,7 +107,7 @@ class VersellWebhookBootstrapService
 
     /**
      * @param  array<string, mixed>  $credentials
-     * @return array{ok: bool, warning: ?string}
+     * @return array{ok: bool, warning: ?string, credentials?: array<string, mixed>}
      */
     public function bootstrapCashOut(array $credentials): array
     {
@@ -125,6 +129,18 @@ class VersellWebhookBootstrapService
             'infractions' => GatewayWebhookUrl::forGateway('versell.infractions'),
         ];
 
+        $webhookSecret = trim((string) ($credentials['webhook_secret'] ?? ''));
+        $generatedSecret = false;
+        if ($webhookSecret === '') {
+            $webhookSecret = bin2hex(random_bytes(24));
+            $generatedSecret = true;
+            $credentials['webhook_secret'] = $webhookSecret;
+            // Persistência no model GatewayCredential é feita pelo fluxo de conexão do adquirente.
+            Log::info('VersellWebhookBootstrap: webhook_secret gerado para X-Webhook-Secret', [
+                'gateway' => 'versell',
+            ]);
+        }
+
         $failed = [];
         foreach ($types as $type => $uri) {
             try {
@@ -138,6 +154,9 @@ class VersellWebhookBootstrapService
                         'enabled' => true,
                         'method' => 'POST',
                         'pauseOnFail' => false,
+                        'headers' => [
+                            'X-Webhook-Secret' => $webhookSecret,
+                        ],
                     ]
                 );
             } catch (\Throwable $e) {
@@ -170,10 +189,15 @@ class VersellWebhookBootstrapService
             return [
                 'ok' => false,
                 'warning' => 'Versell: falha ao registrar webhook(s) Cash Out ('.implode(', ', $failed).'). Cadastre no painel Finance.',
+                'credentials' => $credentials,
             ];
         }
 
-        return ['ok' => true, 'warning' => null];
+        $warning = $generatedSecret
+            ? 'Versell: webhook_secret gerado e enviado como X-Webhook-Secret — preserve-o nas credenciais da WL.'
+            : null;
+
+        return ['ok' => true, 'warning' => $warning, 'credentials' => $credentials];
     }
 
     /**

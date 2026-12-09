@@ -4,12 +4,17 @@ namespace App\Services\Platform;
 
 use App\Models\User;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class PlatformTotpService
 {
     private const PERIOD = 30;
 
     private const DIGITS = 6;
+
+    private const PENDING_TTL_MINUTES = 30;
 
     public static function isEnabledFor(User $user): bool
     {
@@ -28,52 +33,132 @@ class PlatformTotpService
         return self::isEnabledFor($user);
     }
 
+    public static function hasPendingEnrollment(User $user): bool
+    {
+        if (! self::supportsPendingColumns()) {
+            return false;
+        }
+
+        $pending = $user->totp_pending_secret;
+        if (! is_string($pending) || $pending === '') {
+            return false;
+        }
+
+        $started = $user->totp_pending_started_at;
+        if ($started === null) {
+            return true;
+        }
+
+        return $started->gt(now()->subMinutes(self::PENDING_TTL_MINUTES));
+    }
+
     /**
+     * Inicia enrollment sem desativar TOTP ativo.
+     * Se já houver TOTP ativo, exige $currentCode válido.
+     *
      * @return array{secret: string, otpauth_url: string}
      */
-    public static function beginEnrollment(User $user): array
+    public static function beginEnrollment(User $user, ?string $currentCode = null): array
     {
-        $secret = self::generateSecret();
-        $user->totp_secret = Crypt::encryptString($secret);
-        $user->totp_enabled_at = null;
-        $user->save();
+        return DB::transaction(function () use ($user, $currentCode) {
+            /** @var User $locked */
+            $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
-        $issuer = self::totpIssuerName();
-        $account = (string) ($user->email ?? 'admin');
-        $issuerEncoded = rawurlencode($issuer);
-        $accountEncoded = rawurlencode($account);
+            if (self::isEnabledFor($locked)) {
+                $code = is_string($currentCode) ? $currentCode : '';
+                if ($code === '' || ! self::verifyCodeForUser($locked, $code)) {
+                    throw new \InvalidArgumentException('Código 2FA atual obrigatório para iniciar a substituição.');
+                }
+            }
 
-        return [
-            'secret' => $secret,
-            'otpauth_url' => 'otpauth://totp/'.$issuerEncoded.':'.$accountEncoded
-                .'?secret='.$secret
-                .'&issuer='.$issuerEncoded
-                .'&digits='.self::DIGITS
-                .'&period='.self::PERIOD,
-        ];
+            $secret = self::generateSecret();
+
+            if (self::supportsPendingColumns()) {
+                // Mantém totp_secret + totp_enabled_at intactos.
+                $locked->totp_pending_secret = Crypt::encryptString($secret);
+                $locked->totp_pending_started_at = now();
+            } else {
+                // Fallback legado (só se migration ainda não rodou): não zerar enabled se já ativo.
+                if (! self::isEnabledFor($locked)) {
+                    $locked->totp_secret = Crypt::encryptString($secret);
+                    $locked->totp_enabled_at = null;
+                } else {
+                    throw new \RuntimeException('Migration totp_pending_secret necessária para substituir 2FA ativo.');
+                }
+            }
+
+            $locked->save();
+
+            return self::enrollmentPayload($locked, $secret);
+        });
+    }
+
+    public static function cancelPendingEnrollment(User $user): void
+    {
+        if (! self::supportsPendingColumns()) {
+            return;
+        }
+
+        DB::transaction(function () use ($user) {
+            /** @var User $locked */
+            $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            $locked->totp_pending_secret = null;
+            $locked->totp_pending_started_at = null;
+            $locked->save();
+        });
     }
 
     public static function confirmEnrollment(User $user, string $code): bool
     {
-        if (! self::verifyCodeForUser($user, $code, allowPending: true)) {
-            return false;
-        }
+        return DB::transaction(function () use ($user, $code) {
+            /** @var User $locked */
+            $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
-        $user->totp_enabled_at = now();
-        $user->save();
+            if (self::supportsPendingColumns() && self::hasPendingEnrollment($locked)) {
+                $pendingSecret = self::decryptPendingSecret($locked);
+                if ($pendingSecret === null || ! self::codeMatchesSecret($pendingSecret, $code)) {
+                    return false;
+                }
 
-        return true;
+                $locked->totp_secret = Crypt::encryptString($pendingSecret);
+                $locked->totp_enabled_at = now();
+                $locked->totp_pending_secret = null;
+                $locked->totp_pending_started_at = null;
+                $locked->save();
+
+                return true;
+            }
+
+            // Enrollment inicial legado / sem pending: valida o secret atual ainda não habilitado.
+            if (self::isEnabledFor($locked)) {
+                return false;
+            }
+
+            if (! self::verifyCodeForUser($locked, $code, allowPending: true)) {
+                return false;
+            }
+
+            $locked->totp_enabled_at = now();
+            $locked->save();
+
+            return true;
+        });
     }
 
     public static function disable(User $user, string $code): bool
     {
-        if (! self::verifyCodeForUser($user, $code)) {
-            return false;
-        }
+        return DB::transaction(function () use ($user, $code) {
+            /** @var User $locked */
+            $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
-        self::clearTotp($user);
+            if (! self::verifyCodeForUser($locked, $code)) {
+                return false;
+            }
 
-        return true;
+            self::clearTotp($locked);
+
+            return true;
+        });
     }
 
     /**
@@ -81,13 +166,21 @@ class PlatformTotpService
      */
     public static function forceDisable(User $user): void
     {
-        self::clearTotp($user);
+        DB::transaction(function () use ($user) {
+            /** @var User $locked */
+            $locked = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+            self::clearTotp($locked);
+        });
     }
 
     private static function clearTotp(User $user): void
     {
         $user->totp_secret = null;
         $user->totp_enabled_at = null;
+        if (self::supportsPendingColumns()) {
+            $user->totp_pending_secret = null;
+            $user->totp_pending_started_at = null;
+        }
         $user->save();
     }
 
@@ -102,20 +195,27 @@ class PlatformTotpService
             return false;
         }
 
-        $code = preg_replace('/\D/', '', $code) ?? '';
-        if (strlen($code) !== self::DIGITS) {
-            return false;
-        }
+        return self::codeMatchesSecret($secret, $code);
+    }
 
-        $timeSlice = (int) floor(time() / self::PERIOD);
+    /**
+     * @return array{secret: string, otpauth_url: string}
+     */
+    private static function enrollmentPayload(User $user, string $secret): array
+    {
+        $issuer = self::totpIssuerName();
+        $account = (string) ($user->email ?? 'admin');
+        $issuerEncoded = rawurlencode($issuer);
+        $accountEncoded = rawurlencode($account);
 
-        for ($i = -1; $i <= 1; $i++) {
-            if (hash_equals(self::codeForSecret($secret, $timeSlice + $i), $code)) {
-                return true;
-            }
-        }
-
-        return false;
+        return [
+            'secret' => $secret,
+            'otpauth_url' => 'otpauth://totp/'.$issuerEncoded.':'.$accountEncoded
+                .'?secret='.$secret
+                .'&issuer='.$issuerEncoded
+                .'&digits='.self::DIGITS
+                .'&period='.self::PERIOD,
+        ];
     }
 
     private static function totpIssuerName(): string
@@ -143,8 +243,60 @@ class PlatformTotpService
         try {
             return Crypt::decryptString($raw);
         } catch (\Throwable) {
+            Log::warning('PlatformTotpService: falha ao decriptar totp_secret', [
+                'user_id' => $user->id,
+            ]);
+
             return null;
         }
+    }
+
+    private static function decryptPendingSecret(User $user): ?string
+    {
+        $raw = $user->totp_pending_secret ?? null;
+        if (! is_string($raw) || $raw === '') {
+            return null;
+        }
+
+        try {
+            return Crypt::decryptString($raw);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private static function codeMatchesSecret(string $secret, string $code): bool
+    {
+        $code = preg_replace('/\D/', '', $code) ?? '';
+        if (strlen($code) !== self::DIGITS) {
+            return false;
+        }
+
+        $timeSlice = (int) floor(time() / self::PERIOD);
+
+        for ($i = -1; $i <= 1; $i++) {
+            if (hash_equals(self::codeForSecret($secret, $timeSlice + $i), $code)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function supportsPendingColumns(): bool
+    {
+        static $supported = null;
+        if ($supported !== null) {
+            return $supported;
+        }
+
+        try {
+            $supported = Schema::hasColumn('users', 'totp_pending_secret');
+        } catch (\Throwable) {
+            $supported = false;
+        }
+
+        return $supported;
     }
 
     private static function generateSecret(): string

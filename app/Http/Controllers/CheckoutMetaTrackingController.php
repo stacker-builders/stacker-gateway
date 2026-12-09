@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\CheckoutSession;
 use App\Models\Order;
 use App\Services\Meta\MetaTrackingService;
+use App\Support\CheckoutPixelAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -133,17 +134,11 @@ class CheckoutMetaTrackingController extends Controller
             return response()->json(['ok' => false, 'message' => 'Pedido não encontrado.'], 404);
         }
 
-        if ((string) $order->product_id !== (string) $session->product_id) {
+        if (! CheckoutPixelAccess::sessionOwnsOrder($session, $order)) {
             return response()->json(['ok' => false, 'message' => 'Pedido não pertence à sessão.'], 403);
         }
 
-        if ($session->order_id !== null && (int) $session->order_id !== $orderId) {
-            return response()->json(['ok' => false, 'message' => 'Pedido não pertence à sessão.'], 403);
-        }
-
-        if ($session->order_id === null) {
-            $session->update(['order_id' => $orderId]);
-        }
+        CheckoutPixelAccess::bindSessionToOrderIfOwned($session, $order);
 
         return $order;
     }

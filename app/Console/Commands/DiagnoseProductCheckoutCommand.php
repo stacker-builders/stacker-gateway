@@ -126,7 +126,7 @@ class DiagnoseProductCheckoutCommand extends Command
                 } catch (\Throwable $e) {
                     $this->error('  access_link FALHOU: '.$e->getMessage());
                 }
-                $thankYou = route('checkout.thank-you', ['order_id' => $order->id, 'next' => 'login']);
+                $thankYou = \App\Support\CheckoutThankYouAccess::webUrl($order, ['next' => 'login']);
                 $this->line("  thank_you: {$thankYou}");
             }
         } else {

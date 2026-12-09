@@ -46,6 +46,8 @@ class ResetPasswordController extends Controller
                     'remember_token' => Str::random(60),
                 ])->save();
 
+                \App\Services\Auth\CredentialSessionRevoker::afterPasswordReset($user->fresh());
+
                 event(new PasswordReset($user));
             }
         );

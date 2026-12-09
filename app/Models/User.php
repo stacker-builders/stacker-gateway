@@ -491,6 +491,8 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'totp_secret',
+        'totp_pending_secret',
     ];
 
     /**
@@ -524,6 +526,8 @@ class User extends Authenticatable
             'referral_commission_percent' => 'decimal:4',
             'privacy_policy_accepted_at' => 'datetime',
             'terms_accepted_at' => 'datetime',
+            'totp_enabled_at' => 'datetime',
+            'totp_pending_started_at' => 'datetime',
         ];
     }
 }

@@ -88,13 +88,10 @@ class ReconcileBspayWithdrawalJob implements ShouldQueue
         }
 
         if ($this->attempts() >= 36) {
-            $withdrawal = Withdrawal::query()->find($this->withdrawalId);
-            if ($withdrawal !== null && in_array($withdrawal->status, ['pending', 'processing'], true)) {
-                MerchantWithdrawalService::markFailed(
-                    $withdrawal->fresh(),
-                    'Payout BSPay não confirmado após esgotar tentativas de reconciliação.'
-                );
-            }
+            // Fail-closed: sem confirmação oficial da API, não restituir saldo.
+            Log::warning('ReconcileBspayWithdrawalJob: esgotou tentativas sem status terminal da API', [
+                'withdrawal_id' => $this->withdrawalId,
+            ]);
 
             return;
         }

@@ -329,7 +329,7 @@ class VersellCashOutTest extends TestCase
         Queue::assertPushed(ReconcileVersellWithdrawalJob::class);
     }
 
-    public function test_transfer_webhook_marks_paid(): void
+    public function test_transfer_webhook_without_secret_is_unauthorized(): void
     {
         if (! Schema::hasTable('withdrawals')) {
             $this->markTestSkipped('withdrawals table');
@@ -356,11 +356,11 @@ class VersellCashOutTest extends TestCase
         ]);
 
         $response = app(VersellPayoutWebhookController::class)->handle($request);
-        $this->assertSame(200, $response->getStatusCode());
-        $this->assertSame('paid', $w->fresh()->status);
+        $this->assertSame(401, $response->getStatusCode());
+        $this->assertSame('processing', $w->fresh()->status);
     }
 
-    public function test_transfer_webhook_liquidated_nested_payload_marks_paid(): void
+    public function test_transfer_webhook_liquidated_requires_secret_and_reconfirm(): void
     {
         if (! Schema::hasTable('withdrawals')) {
             $this->markTestSkipped('withdrawals table');
@@ -393,13 +393,11 @@ class VersellCashOutTest extends TestCase
         ]);
 
         $response = app(VersellPayoutWebhookController::class)->handle($request);
-        $this->assertSame(200, $response->getStatusCode());
-        $fresh = $w->fresh();
-        $this->assertSame('paid', $fresh->status);
-        $this->assertSame('E372939302026090500152188817ca3d', $fresh->payout_external_id);
+        $this->assertSame(401, $response->getStatusCode());
+        $this->assertSame('processing', $w->fresh()->status);
     }
 
-    public function test_cashout_webhook_marks_failed(): void
+    public function test_cashout_webhook_without_secret_does_not_mark_failed(): void
     {
         if (! Schema::hasTable('withdrawals')) {
             $this->markTestSkipped('withdrawals table');
@@ -426,8 +424,8 @@ class VersellCashOutTest extends TestCase
         ]);
 
         $response = app(VersellPayoutWebhookController::class)->handle($request);
-        $this->assertSame(200, $response->getStatusCode());
-        $this->assertSame('failed', $w->fresh()->status);
+        $this->assertSame(401, $response->getStatusCode());
+        $this->assertSame('processing', $w->fresh()->status);
     }
 
     public function test_process_job_skips_when_external_id_already_set(): void

@@ -138,7 +138,7 @@ class UpsellController extends Controller
         }
         $next = ($order->user_id && User::find($order->user_id)) ? 'member-area' : 'login';
 
-        return route('checkout.thank-you', ['next' => $next, 'order_id' => $order->id]);
+        return \App\Support\CheckoutThankYouAccess::webUrl($order, ['next' => $next]);
     }
 
     /**
@@ -149,8 +149,8 @@ class UpsellController extends Controller
         $next = $request->query('next', 'member-area');
         $redirectUrl = $next === 'login' ? route('login') : route('member-area.index');
         $redirectLabel = $next === 'login' ? 'Fazer login' : 'Acessar área de membros';
-        $subtitle = 'Seu pedido foi registrado. Acesse o conteúdo pelo link abaixo.';
-        $showButton = true;
+        $subtitle = 'Se o pagamento for confirmado, você receberá o acesso por e-mail.';
+        $showButton = false;
 
         $orderId = $request->integer('order_id', 0);
         $conversionPixels = Product::defaultConversionPixels();
@@ -165,13 +165,15 @@ class UpsellController extends Controller
         $customerName = null;
         $checkoutSlug = '';
         $productName = '';
+        $authorizedOrderId = null;
+
         if ($orderId > 0) {
-            $order = Order::with('product')->find($orderId);
-            $checkoutSessionToken = (string) (CheckoutSession::query()
-                ->where('order_id', $orderId)
-                ->orderByDesc('id')
-                ->value('session_token') ?? '');
-            if ($order) {
+            $order = Order::with(['product', 'user'])->find($orderId);
+            $authorized = $order && \App\Support\CheckoutThankYouAccess::authorizeWeb($request, $order);
+
+            if ($authorized && $order) {
+                $authorizedOrderId = (int) $order->id;
+                $checkoutSessionToken = (string) (\App\Support\CheckoutThankYouAccess::sessionTokenForOrder($order) ?? '');
                 $orderStatus = (string) $order->status;
                 $purchaseConfirmed = $order->status === 'completed';
                 $tenantId = $order->tenant_id;
@@ -181,47 +183,49 @@ class UpsellController extends Controller
                 $checkoutSlug = $order->getCheckoutSlug();
                 $productName = (string) ($order->product?->name ?? '');
                 $metaContents = app(\App\Services\Meta\MetaEventContextResolver::class)->contentsForOrder($order);
-            }
-            if ($order && $order->product) {
-                $conversionPixels = AffiliateConversionPixels::forOrder($order);
-                $orderAmount = (float) $order->amount;
-                if (! $purchaseConfirmed) {
-                    $showButton = false;
-                    $subtitle = $orderStatus === 'rejected'
-                        ? 'Seu pagamento não foi aprovado. Nenhuma cobrança foi concluída.'
-                        : 'Seu pagamento ainda está em processamento. Você receberá o acesso por e-mail quando for confirmado.';
-                } elseif ($order->product->type === Product::TYPE_AREA_MEMBROS_EXTERNA) {
-                    // Entrega externa: não exibir botão de acesso interno.
-                    $showButton = false;
-                    $subtitle = 'Pagamento confirmado. Em instantes você receberá o acesso à área de membros.';
-                }
-                if ($purchaseConfirmed && $order->product->type === Product::TYPE_LINK_PAGAMENTO) {
-                    $slug = $order->getCheckoutSlug();
-                    $redirectUrl = $slug !== '' ? route('checkout.show', ['slug' => $slug]) : url('/');
-                    $redirectLabel = 'Voltar';
-                    $subtitle = 'Seu pedido foi registrado. Você pode voltar para o site agora.';
-                }
-                if ($purchaseConfirmed && $order->product->type !== Product::TYPE_AREA_MEMBROS_EXTERNA) {
-                    try {
-                        $accessLink = $accessEmailService->getAccessLinkForOrder($order);
-                    } catch (\Throwable $e) {
-                        report($e);
-                        $accessLink = '';
+                $showButton = true;
+                $subtitle = 'Seu pedido foi registrado. Acesse o conteúdo pelo link abaixo.';
+
+                if ($order->product) {
+                    $conversionPixels = AffiliateConversionPixels::forOrder($order);
+                    $orderAmount = (float) $order->amount;
+                    if (! $purchaseConfirmed) {
+                        $showButton = false;
+                        $subtitle = $orderStatus === 'rejected'
+                            ? 'Seu pagamento não foi aprovado. Nenhuma cobrança foi concluída.'
+                            : 'Seu pagamento ainda está em processamento. Você receberá o acesso por e-mail quando for confirmado.';
+                    } elseif ($order->product->type === Product::TYPE_AREA_MEMBROS_EXTERNA) {
+                        $showButton = false;
+                        $subtitle = 'Pagamento confirmado. Em instantes você receberá o acesso à área de membros.';
                     }
-                    if ($accessLink !== '') {
-                        $redirectUrl = $accessLink;
-                        if ($order->product->type === Product::TYPE_LINK) {
-                            $redirectLabel = 'Acessar conteúdo';
-                            $subtitle = 'Seu pedido foi registrado. Acesse o conteúdo pelo link abaixo.';
-                        } elseif ($order->product->type === Product::TYPE_AREA_MEMBROS) {
-                            $redirectLabel = 'Entrar na área de cursos';
-                            $subtitle = 'Seu pedido foi registrado. Entre na área de cursos com o e-mail e a senha enviados.';
-                        } elseif ($order->product->isTelegram()) {
-                            $redirectLabel = 'Abrir acesso Telegram';
-                            $subtitle = 'Pagamento confirmado. Abra a página de acesso para vincular o bot e entrar no grupo ou canal. Enviamos também e-mail com o link e os dados de login.';
-                        } else {
-                            $redirectLabel = 'Acessar';
-                            $subtitle = 'Seu pedido foi registrado. Acesse pelo link abaixo.';
+                    if ($purchaseConfirmed && $order->product->type === Product::TYPE_LINK_PAGAMENTO) {
+                        $slug = $order->getCheckoutSlug();
+                        $redirectUrl = $slug !== '' ? route('checkout.show', ['slug' => $slug]) : url('/');
+                        $redirectLabel = 'Voltar';
+                        $subtitle = 'Seu pedido foi registrado. Você pode voltar para o site agora.';
+                    }
+                    if ($purchaseConfirmed && $order->product->type !== Product::TYPE_AREA_MEMBROS_EXTERNA) {
+                        try {
+                            $accessLink = $accessEmailService->getAccessLinkForOrder($order);
+                        } catch (\Throwable $e) {
+                            report($e);
+                            $accessLink = '';
+                        }
+                        if ($accessLink !== '') {
+                            $redirectUrl = $accessLink;
+                            if ($order->product->type === Product::TYPE_LINK) {
+                                $redirectLabel = 'Acessar conteúdo';
+                                $subtitle = 'Seu pedido foi registrado. Acesse o conteúdo pelo link abaixo.';
+                            } elseif ($order->product->type === Product::TYPE_AREA_MEMBROS) {
+                                $redirectLabel = 'Entrar na área de cursos';
+                                $subtitle = 'Seu pedido foi registrado. Entre na área de cursos com o e-mail e a senha enviados.';
+                            } elseif ($order->product->isTelegram()) {
+                                $redirectLabel = 'Abrir acesso Telegram';
+                                $subtitle = 'Pagamento confirmado. Abra a página de acesso para vincular o bot e entrar no grupo ou canal. Enviamos também e-mail com o link e os dados de login.';
+                            } else {
+                                $redirectLabel = 'Acessar';
+                                $subtitle = 'Seu pedido foi registrado. Acesse pelo link abaixo.';
+                            }
                         }
                     }
                 }
@@ -236,7 +240,7 @@ class UpsellController extends Controller
             'conversion_pixels' => AffiliateConversionPixels::forBrowser(
                 $purchaseConfirmed ? $conversionPixels : Product::defaultConversionPixels()
             ),
-            'order_id' => $orderId > 0 ? $orderId : null,
+            'order_id' => $authorizedOrderId,
             'order_amount' => $purchaseConfirmed ? $orderAmount : 0,
             'order_status' => $orderStatus,
             'purchase_confirmed' => $purchaseConfirmed,

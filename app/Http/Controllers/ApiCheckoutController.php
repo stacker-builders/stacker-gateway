@@ -563,7 +563,7 @@ class ApiCheckoutController extends Controller
                         'copy_paste' => $copyPaste ?? '',
                         'amount' => $amount,
                         'product_name' => $product?->name ?? 'Pagamento',
-                        'redirect_after_purchase' => route('api-checkout.thank-you', ['order_id' => $order->id]),
+                        'redirect_after_purchase' => \App\Support\CheckoutThankYouAccess::apiUrl($order),
                         'created_at' => time(),
                     ]);
 
@@ -660,7 +660,7 @@ class ApiCheckoutController extends Controller
                         'copy_paste' => $copyPaste ?? '',
                         'amount' => $amount,
                         'product_name' => $product?->name ?? 'Pagamento',
-                        'redirect_after_purchase' => route('api-checkout.thank-you', ['order_id' => $order->id]),
+                        'redirect_after_purchase' => \App\Support\CheckoutThankYouAccess::apiUrl($order),
                         'created_at' => time(),
                     ]);
 
@@ -759,7 +759,7 @@ class ApiCheckoutController extends Controller
                         'copy_paste' => $copyPaste ?? '',
                         'amount' => $amount,
                         'product_name' => $product?->name ?? 'Pagamento',
-                        'redirect_after_purchase' => route('api-checkout.thank-you', ['order_id' => $order->id]),
+                        'redirect_after_purchase' => \App\Support\CheckoutThankYouAccess::apiUrl($order),
                         'created_at' => time(),
                     ]);
 
@@ -806,7 +806,7 @@ class ApiCheckoutController extends Controller
                         'copy_paste' => $created['copy_paste'] ?? '',
                         'amount' => $amount,
                         'product_name' => $product?->name ?? 'Pagamento',
-                        'redirect_after_purchase' => route('api-checkout.thank-you', ['order_id' => $order->id]),
+                        'redirect_after_purchase' => \App\Support\CheckoutThankYouAccess::apiUrl($order),
                         'created_at' => time(),
                     ]);
 
@@ -838,7 +838,7 @@ class ApiCheckoutController extends Controller
                     'copy_paste' => $result['copy_paste'] ?? null,
                     'amount' => $amount,
                     'product_name' => $product?->name ?? 'Pagamento',
-                    'redirect_after_purchase' => route('api-checkout.thank-you', ['order_id' => $order->id]),
+                    'redirect_after_purchase' => \App\Support\CheckoutThankYouAccess::apiUrl($order),
                     'created_at' => time(),
                 ]);
 
@@ -870,7 +870,7 @@ class ApiCheckoutController extends Controller
                     'barcode' => $result['barcode'] ?? '',
                     'pdf_url' => $result['pdf_url'] ?? null,
                     'product_name' => $product?->name ?? 'Pagamento',
-                    'redirect_after_purchase' => route('api-checkout.thank-you', ['order_id' => $order->id]),
+                    'redirect_after_purchase' => \App\Support\CheckoutThankYouAccess::apiUrl($order),
                     'customer_name' => $customer['name'] ?? null,
                     'customer_email' => $email,
                     'customer_phone' => $customer['phone'] ?? null,
@@ -918,7 +918,7 @@ class ApiCheckoutController extends Controller
                     }
                     session()->put('api_checkout_card_confirm', [
                         'client_secret' => $result['client_secret'],
-                        'return_url' => route('api-checkout.thank-you', ['order_id' => $order->id]),
+                        'return_url' => \App\Support\CheckoutThankYouAccess::apiUrl($order),
                         'stripe_publishable_key' => $stripeKey,
                     ]);
 
@@ -930,7 +930,7 @@ class ApiCheckoutController extends Controller
                 }
                 if ($order->fresh()->status === 'completed') {
                     return redirect()
-                        ->route('api-checkout.thank-you', ['order_id' => $order->id])
+                        ->away(\App\Support\CheckoutThankYouAccess::apiUrl($order))
                         ->with('success', 'Pagamento aprovado.');
                 }
 
@@ -953,7 +953,7 @@ class ApiCheckoutController extends Controller
         }
 
         $order = Order::with('apiApplication')->find($orderId);
-        if (! $order || ! $order->api_application_id) {
+        if (! $order || ! $order->api_application_id || ! \App\Support\CheckoutThankYouAccess::authorizeApi($request, $order)) {
             return redirect('/')->with('error', 'Pedido inválido.');
         }
 

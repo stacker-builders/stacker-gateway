@@ -53,7 +53,19 @@ class MemberAreaForgotPasswordController extends Controller
         $redirect = '/m/'.$slug.'/login';
         app()->instance('password_reset_redirect', $redirect);
 
-        $user = User::query()->where('email', $request->input('email'))->first();
+        $email = \App\Support\NormalizedEmail::normalize($request->input('email'));
+        $request->merge(['email' => $email]);
+        $user = User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
+
+        // Não emitir reset para platform admin nem para contas sem acesso a esta área.
+        $eligible = $user !== null
+            && ! $user->isPlatformAdmin()
+            && ! $user->canAccessPlatformPanel()
+            && app(\App\Services\MemberAccessGrantService::class)->userHasMemberAreaAccess($user, $product);
+
+        if (! $eligible) {
+            return back()->with('status', 'Se o e-mail estiver cadastrado, você receberá o link de redefinição em sua caixa de entrada.');
+        }
 
         try {
             if ($this->mailConfig->isEmailConfigured($product->tenant_id)) {

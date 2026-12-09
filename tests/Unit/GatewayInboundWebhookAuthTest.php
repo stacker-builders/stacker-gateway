@@ -135,8 +135,9 @@ class GatewayInboundWebhookAuthTest extends TestCase
         $this->assertFalse(GatewayInboundWebhookAuth::verifyWoovi($request, null));
     }
 
-    public function test_bspay_skips_hmac_when_secret_missing(): void
+    public function test_bspay_allows_ip_origin_when_secret_missing(): void
     {
+        // Em testing, skip_ip_check_in_testing=true; sem secret legado = allowlist oficial.
         $request = Request::create(
             '/webhooks/gateways/bspay',
             'POST',
@@ -148,6 +149,88 @@ class GatewayInboundWebhookAuthTest extends TestCase
         );
 
         $this->assertTrue(GatewayInboundWebhookAuth::verifyBspay($request, 1));
+    }
+
+    public function test_bspay_rejects_missing_signature_when_secret_configured(): void
+    {
+        $credential = GatewayCredential::create([
+            'tenant_id' => null,
+            'gateway_slug' => 'bspay',
+            'credentials' => '',
+            'is_connected' => true,
+        ]);
+        $credential->setEncryptedCredentials(['webhook_secret' => 'bspay-callback-secret']);
+        $credential->save();
+
+        $request = Request::create(
+            '/webhooks/gateways/bspay',
+            'POST',
+            [],
+            [],
+            [],
+            ['HTTP_X-BSPay-Event' => 'cashout.failed'],
+            '{"data":{"transaction_id":"tx_1","status":"failed"}}'
+        );
+
+        $this->assertFalse(GatewayInboundWebhookAuth::verifyBspay($request, 1));
+    }
+
+    public function test_xpag_requires_hmac_with_client_secret(): void
+    {
+        $credential = GatewayCredential::create([
+            'tenant_id' => null,
+            'gateway_slug' => 'xpag',
+            'credentials' => '',
+            'is_connected' => true,
+        ]);
+        $credential->setEncryptedCredentials([
+            'client_id' => 'cid',
+            'client_secret' => 'xpag-client-secret',
+        ]);
+        $credential->save();
+
+        $body = '{"type":"cashout","status":"failed","e2e":"E1","currency":"BRL"}';
+        $bad = Request::create('/webhooks/gateways/xpag', 'POST', [], [], [], [], $body);
+        $this->assertFalse(GatewayInboundWebhookAuth::verifyXpag($bad, null));
+
+        $sig = hash_hmac('sha256', $body, 'xpag-client-secret');
+        $ok = Request::create(
+            '/webhooks/gateways/xpag',
+            'POST',
+            [],
+            [],
+            [],
+            ['HTTP_X-WEBHOOK-SIGNATURE' => $sig],
+            $body
+        );
+        $this->assertTrue(GatewayInboundWebhookAuth::verifyXpag($ok, null));
+    }
+
+    public function test_versell_requires_webhook_secret_header(): void
+    {
+        $credential = GatewayCredential::create([
+            'tenant_id' => null,
+            'gateway_slug' => 'versell',
+            'credentials' => '',
+            'is_connected' => true,
+        ]);
+        $credential->setEncryptedCredentials(['webhook_secret' => 'versell-whsec']);
+        $credential->save();
+
+        $body = '{"status":"FAILED","endToEndId":"E1"}';
+        $bad = Request::create('/webhooks/gateways/versell/cashout', 'POST', [], [], [], [], $body);
+        $this->assertFalse(GatewayInboundWebhookAuth::verifyVersell($bad, null));
+
+        $ok = Request::create(
+            '/webhooks/gateways/versell/cashout',
+            'POST',
+            [],
+            [],
+            [],
+            ['HTTP_X-WEBHOOK-SECRET' => 'versell-whsec'],
+            $body
+        );
+        $this->assertTrue(GatewayInboundWebhookAuth::verifyVersell($ok, null));
     }
 
     public function test_bspay_accepts_valid_hmac_and_timestamp(): void

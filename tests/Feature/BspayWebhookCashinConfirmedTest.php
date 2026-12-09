@@ -77,7 +77,7 @@ class BspayWebhookCashinConfirmedTest extends TestCase
         $this->assertSame('completed', $order->fresh()->status);
     }
 
-    public function test_webhook_completes_order_when_cashin_confirmed_even_if_list_api_empty(): void
+    public function test_webhook_does_not_complete_order_when_list_api_empty_fail_closed(): void
     {
         Http::fake([
             'https://api.bspay.co/v2/oauth/token' => Http::response([
@@ -122,8 +122,9 @@ class BspayWebhookCashinConfirmedTest extends TestCase
             ],
         ], 'unused');
 
+        // P0.2: cashin.confirmed sem confirmação API não libera pedido.
         $response->assertOk()->assertJson(['received' => true]);
-        $this->assertSame('completed', $order->fresh()->status);
+        $this->assertSame('pending', $order->fresh()->status);
     }
 
     public function test_webhook_rejects_invalid_hmac(): void

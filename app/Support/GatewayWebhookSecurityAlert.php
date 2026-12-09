@@ -10,7 +10,7 @@ use App\Models\GatewayCredential;
 final class GatewayWebhookSecurityAlert
 {
     /** @var list<string> */
-    private const INBOUND_SECRET_SLUGS = ['asaas', 'pushinpay', 'spacepag', 'woovi'];
+    private const INBOUND_SECRET_SLUGS = ['asaas', 'pushinpay', 'spacepag', 'woovi', 'versell'];
 
     /**
      * @return list<string> slugs conectados sem webhook_secret

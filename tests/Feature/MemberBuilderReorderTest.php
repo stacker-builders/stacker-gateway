@@ -12,16 +12,21 @@ use Tests\TestCase;
 
 class MemberBuilderReorderTest extends TestCase
 {
-    public function test reorder_sections_updates_positions_atomically(): void
+    public function test_reorder_sections_updates_positions_atomically(): void
     {
         $this->withoutMiddleware(EnsureInstalled::class);
 
+        // Harness: seller.panel redireciona (302) se e-mail não verificado / KYC onboarding.
         $owner = User::factory()->create([
             'role' => User::ROLE_INFOPRODUTOR,
             'tenant_id' => 1,
+            'email_verified_at' => now(),
+            'kyc_status' => User::KYC_APPROVED,
+            'account_status' => 'approved',
         ]);
 
         $product = $this->createTestProduct([
+            'tenant_id' => $owner->tenant_id,
             'type' => Product::TYPE_AREA_MEMBROS,
             'checkout_slug' => 'mbreor'.substr(uniqid('', true), -8),
             'slug' => 'mp-'.substr(uniqid('', true), -8),
@@ -52,16 +57,20 @@ class MemberBuilderReorderTest extends TestCase
         $this->assertSame(2, $s1->fresh()->position);
     }
 
-    public function test reorder_modules_requires_valid_section_and_full_id_set(): void
+    public function test_reorder_modules_requires_valid_section_and_full_id_set(): void
     {
         $this->withoutMiddleware(EnsureInstalled::class);
 
         $owner = User::factory()->create([
             'role' => User::ROLE_INFOPRODUTOR,
             'tenant_id' => 1,
+            'email_verified_at' => now(),
+            'kyc_status' => User::KYC_APPROVED,
+            'account_status' => 'approved',
         ]);
 
         $product = $this->createTestProduct([
+            'tenant_id' => $owner->tenant_id,
             'type' => Product::TYPE_AREA_MEMBROS,
             'checkout_slug' => 'mbmod'.substr(uniqid('', true), -8),
             'slug' => 'mm-'.substr(uniqid('', true), -8),
@@ -107,16 +116,20 @@ class MemberBuilderReorderTest extends TestCase
         $respBad->assertUnprocessable();
     }
 
-    public function test reorder_lessons_within_module(): void
+    public function test_reorder_lessons_within_module(): void
     {
         $this->withoutMiddleware(EnsureInstalled::class);
 
         $owner = User::factory()->create([
             'role' => User::ROLE_INFOPRODUTOR,
             'tenant_id' => 1,
+            'email_verified_at' => now(),
+            'kyc_status' => User::KYC_APPROVED,
+            'account_status' => 'approved',
         ]);
 
         $product = $this->createTestProduct([
+            'tenant_id' => $owner->tenant_id,
             'type' => Product::TYPE_AREA_MEMBROS,
             'checkout_slug' => 'mbles'.substr(uniqid('', true), -8),
             'slug' => 'ml-'.substr(uniqid('', true), -8),

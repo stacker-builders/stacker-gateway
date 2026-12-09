@@ -17,6 +17,11 @@ class CheckoutEmbed
             return false;
         }
 
+        // Thank-you pages carry order-bound private data — never allow framing.
+        if ($request->is('checkout/obrigado') || $request->is('api-checkout/obrigado')) {
+            return false;
+        }
+
         return $request->is('c/*')
             || $request->is('checkout/*')
             || $request->is('api-checkout')

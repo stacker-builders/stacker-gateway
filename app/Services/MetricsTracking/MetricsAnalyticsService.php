@@ -50,10 +50,22 @@ class MetricsAnalyticsService
     /**
      * @return array<string, mixed>
      */
-    public function filtersFromRequest(Request $request): array
+    public function filtersFromRequest(Request $request, ?int $tenantId = null): array
     {
+        $productId = $request->query('product_id');
+        // Isolamento: product_id do query só vale se pertencer ao tenant autenticado.
+        if ($tenantId !== null && is_string($productId) && $productId !== '' && $productId !== '__none__') {
+            $owned = Product::query()
+                ->where('id', $productId)
+                ->where('tenant_id', $tenantId)
+                ->exists();
+            if (! $owned) {
+                $productId = '__none__';
+            }
+        }
+
         return [
-            'product_id' => $request->query('product_id'),
+            'product_id' => $productId,
             'offer_id' => $request->integer('offer_id') ?: null,
             'affiliate_user_id' => $request->integer('affiliate_user_id') ?: null,
             'utm_source' => $request->query('utm_source'),

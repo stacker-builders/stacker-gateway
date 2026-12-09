@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Support\CheckoutEmbed;
+use App\Support\CheckoutThankYouAccess;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -19,6 +20,12 @@ class SecurityHeaders
         }
         $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
         $response->headers->set('X-XSS-Protection', '1; mode=block');
+
+        if ($request->is('checkout/obrigado') || $request->is('api-checkout/obrigado')) {
+            foreach (CheckoutThankYouAccess::noStoreHeaders() as $header => $value) {
+                $response->headers->set($header, $value);
+            }
+        }
 
         // CSP só em produção — no local o Vite usa localhost:5173 e seria bloqueado.
         if (config('app.env') === 'production') {
