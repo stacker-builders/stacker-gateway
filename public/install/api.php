@@ -17,8 +17,17 @@ ob_start();
 
 $basePath = realpath(__DIR__ . '/../..') ?: dirname(__DIR__, 2);
 
+// Carrega InstallerGuard quando disponível (standalone, sem bootstrap Laravel).
+$installerGuardFile = $basePath . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'Support' . DIRECTORY_SEPARATOR . 'InstallerGuard.php';
+if (is_file($installerGuardFile)) {
+    require_once $installerGuardFile;
+}
+
 /** Verifica se está instalado via .env (APP_INSTALLED=true). Sem .env = não instalado. */
 $isAppInstalled = static function (string $base): bool {
+    if (class_exists(\App\Support\InstallerGuard::class)) {
+        return \App\Support\InstallerGuard::isAppInstalled($base);
+    }
     $envPath = $base . DIRECTORY_SEPARATOR . '.env';
     if (!is_file($envPath)) {
         return false;
@@ -29,34 +38,53 @@ $isAppInstalled = static function (string $base): bool {
 
 if ($isAppInstalled($basePath)) {
     ob_end_clean();
+    http_response_code(404);
     echo json_encode(['success' => false, 'message' => 'Aplicação já instalada.']);
     exit;
 }
 
-if (! filter_var(getenv('INSTALLER_ENABLED') !== false ? getenv('INSTALLER_ENABLED') : 'true', FILTER_VALIDATE_BOOLEAN)) {
+$installerEnabled = filter_var(getenv('INSTALLER_ENABLED') !== false && getenv('INSTALLER_ENABLED') !== '' ? getenv('INSTALLER_ENABLED') : 'true', FILTER_VALIDATE_BOOLEAN);
+if (class_exists(\App\Support\InstallerGuard::class)) {
+    $installerEnabled = \App\Support\InstallerGuard::isInstallerEnabled();
+}
+if (! $installerEnabled) {
     ob_end_clean();
+    http_response_code(404);
     echo json_encode(['success' => false, 'message' => 'Instalador web desabilitado.']);
     exit;
 }
 
+// P0.5: token obrigatório para mutações (gera .install-token se ausente em fresh clone).
 $expectedInstallerToken = getenv('INSTALLER_TOKEN') ?: '';
 if ($expectedInstallerToken === '' && is_file($basePath . DIRECTORY_SEPARATOR . '.install-token')) {
     $expectedInstallerToken = trim((string) file_get_contents($basePath . DIRECTORY_SEPARATOR . '.install-token'));
 }
-if ($expectedInstallerToken !== '') {
-    $provided = $_SERVER['HTTP_X_INSTALLER_TOKEN'] ?? $_GET['installer_token'] ?? '';
-    if (! is_string($provided) || ! hash_equals($expectedInstallerToken, $provided)) {
-        ob_end_clean();
-        http_response_code(403);
-        echo json_encode(['success' => false, 'message' => 'Token de instalação inválido.']);
-        exit;
-    }
+if ($expectedInstallerToken === '' && class_exists(\App\Support\InstallerGuard::class)) {
+    $expectedInstallerToken = \App\Support\InstallerGuard::ensureInstallTokenFile($basePath);
+} elseif ($expectedInstallerToken === '') {
+    $tokenFile = $basePath . DIRECTORY_SEPARATOR . '.install-token';
+    $expectedInstallerToken = bin2hex(random_bytes(32));
+    @file_put_contents($tokenFile, $expectedInstallerToken . "\n", LOCK_EX);
 }
 
-$input = json_decode(file_get_contents('php://input') ?: '{}', true) ?: [];
-if ($expectedInstallerToken !== '' && empty($input['installer_token'])) {
-    $input['installer_token'] = $_SERVER['HTTP_X_INSTALLER_TOKEN'] ?? $_GET['installer_token'] ?? '';
+$rawInput = file_get_contents('php://input') ?: '{}';
+$input = json_decode($rawInput, true) ?: [];
+// P0.6: cookie HttpOnly (wizard) ou header/body (Stacker Agent). Sem token em query string.
+$provided = $_SERVER['HTTP_X_INSTALLER_TOKEN'] ?? '';
+if ((! is_string($provided) || $provided === '') && ! empty($_COOKIE['getfy_installer_token']) && is_string($_COOKIE['getfy_installer_token'])) {
+    $provided = $_COOKIE['getfy_installer_token'];
 }
+if ((! is_string($provided) || $provided === '') && ! empty($input['installer_token']) && is_string($input['installer_token'])) {
+    $provided = $input['installer_token'];
+}
+if (! is_string($provided) || ! hash_equals($expectedInstallerToken, $provided)) {
+    ob_end_clean();
+    http_response_code(403);
+    echo json_encode(['success' => false, 'message' => 'Token de instalação inválido.']);
+    exit;
+}
+
+$input['installer_token'] = $provided;
 $action = $input['action'] ?? '';
 
 /**
@@ -85,20 +113,41 @@ register_shutdown_function(function (): void {
 });
 
 if ($action === 'test-db') {
+    $dbConnection = strtolower((string) ($input['db_connection'] ?? 'pgsql'));
+    if (! in_array($dbConnection, ['mysql', 'pgsql'], true)) {
+        $dbConnection = 'pgsql';
+    }
     $host = $input['db_host'] ?? '127.0.0.1';
-    $port = (int) ($input['db_port'] ?? 3306);
+    $defaultPort = $dbConnection === 'pgsql' ? 5432 : 3306;
+    $port = (int) ($input['db_port'] ?? $defaultPort);
     $dbname = $input['db_database'] ?? '';
     $user = $input['db_username'] ?? '';
     $pass = $input['db_password'] ?? '';
     if (empty($dbname) || empty($user)) {
         $sendJson(['success' => false, 'message' => 'Nome do banco e usuário são obrigatórios.']);
     }
+    $drivers = PDO::getAvailableDrivers();
+    if (! in_array($dbConnection === 'pgsql' ? 'pgsql' : 'mysql', $drivers, true)) {
+        $sendJson([
+            'success' => false,
+            'message' => 'Driver PDO ' . $dbConnection . ' não disponível neste PHP. Instale pdo_' . $dbConnection . ' ou escolha outro banco.',
+        ]);
+    }
     try {
-        $dsn = "mysql:host=" . $host . ";port=" . $port . ";dbname=" . $dbname . ";charset=utf8mb4";
+        if ($dbConnection === 'pgsql') {
+            $dsn = 'pgsql:host=' . $host . ';port=' . $port . ';dbname=' . $dbname;
+        } else {
+            $dsn = 'mysql:host=' . $host . ';port=' . $port . ';dbname=' . $dbname . ';charset=utf8mb4';
+        }
         new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
         $sendJson(['success' => true]);
     } catch (PDOException $e) {
-        $sendJson(['success' => false, 'message' => $e->getMessage()]);
+        // Não ecoar DSN/senha; mensagem genérica + SQLSTATE.
+        $code = $e->getCode();
+        $sendJson([
+            'success' => false,
+            'message' => 'Falha ao conectar ao banco (SQLSTATE ' . (is_scalar($code) ? (string) $code : 'HY000') . '). Verifique host, porta, usuário e senha.',
+        ]);
     }
 }
 
@@ -106,13 +155,39 @@ if ($action === 'install-step') {
     @set_time_limit(600);
     @ini_set('max_execution_time', '600');
 
+    // Revalida instalação + lock exclusivo (concorrência).
+    if ($isAppInstalled($basePath)) {
+        $sendJson(['success' => false, 'message' => 'Aplicação já instalada.']);
+    }
+    $lockPath = $basePath . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'installer.lock';
+    if (! is_dir(dirname($lockPath))) {
+        @mkdir(dirname($lockPath), 0755, true);
+    }
+    $lockFh = @fopen($lockPath, 'c+');
+    if (! is_resource($lockFh) || ! flock($lockFh, LOCK_EX | LOCK_NB)) {
+        $sendJson(['success' => false, 'message' => 'Instalação já em andamento. Aguarde.']);
+    }
+    register_shutdown_function(static function () use ($lockFh): void {
+        if (is_resource($lockFh)) {
+            flock($lockFh, LOCK_UN);
+            fclose($lockFh);
+        }
+    });
+    if ($isAppInstalled($basePath)) {
+        $sendJson(['success' => false, 'message' => 'Aplicação já instalada.']);
+    }
+
     $step = (int) ($input['step'] ?? 0);
     if ($step < 1 || $step > 4) {
         $sendJson(['success' => false, 'message' => 'Etapa inválida.']);
     }
 
+    $dbConnection = strtolower((string) ($input['db_connection'] ?? 'pgsql'));
+    if (! in_array($dbConnection, ['mysql', 'pgsql'], true)) {
+        $dbConnection = 'pgsql';
+    }
     $dbHost = $input['db_host'] ?? '127.0.0.1';
-    $dbPort = $input['db_port'] ?? '3306';
+    $dbPort = $input['db_port'] ?? ($dbConnection === 'pgsql' ? '5432' : '3306');
     $dbDatabase = $input['db_database'] ?? '';
     $dbUser = $input['db_username'] ?? '';
     $dbPass = $input['db_password'] ?? '';
@@ -311,7 +386,7 @@ LOG_STACK=daily
 LOG_LEVEL=warning
 LOG_DAILY_DAYS=7
 
-DB_CONNECTION=mysql
+DB_CONNECTION={$dbConnection}
 DB_HOST={$dbHost}
 DB_PORT={$dbPort}
 DB_DATABASE={$dbDatabase}
@@ -519,6 +594,28 @@ PWA_VAPID_PRIVATE=
         }
         $envContent = preg_replace('/^APP_INSTALLED\s*=.*$/mi', 'APP_INSTALLED=true', $envContent);
         file_put_contents($envPath, $envContent);
+
+        // P0.6: token one-shot para /criar-admin (cookie HttpOnly Path=/; não vai no JSON).
+        $adminBootstrap = class_exists(\App\Support\InstallerGuard::class)
+            ? \App\Support\InstallerGuard::ensureAdminBootstrapToken($basePath)
+            : bin2hex(random_bytes(32));
+        if (! class_exists(\App\Support\InstallerGuard::class)) {
+            @file_put_contents($basePath . DIRECTORY_SEPARATOR . '.install-admin-token', $adminBootstrap . "\n", LOCK_EX);
+        }
+        if (class_exists(\App\Support\InstallerGuard::class)) {
+            \App\Support\InstallerGuard::emitAdminBootstrapCookie($adminBootstrap);
+        } else {
+            $secure = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                || (($_SERVER['SERVER_PORT'] ?? null) === '443');
+            setcookie('getfy_admin_bootstrap', $adminBootstrap, [
+                'expires' => time() + 86400,
+                'path' => '/',
+                'secure' => $secure,
+                'httponly' => true,
+                'samesite' => 'Strict',
+            ]);
+        }
+
         $run([$phpExe, $artisan, 'config:cache']);
         $run([$phpExe, $artisan, 'route:cache']);
         $run([$phpExe, $artisan, 'view:cache']);
@@ -532,7 +629,7 @@ PWA_VAPID_PRIVATE=
         if (is_dir($installPath) && !is_dir($newPath)) {
             @rename($installPath, $newPath);
         }
-        $sendJson(['success' => true, 'step' => 4, 'redirect' => '/', 'label' => 'Instalação finalizada']);
+        $sendJson(['success' => true, 'step' => 4, 'redirect' => '/criar-admin', 'label' => 'Instalação finalizada']);
     }
 }
 

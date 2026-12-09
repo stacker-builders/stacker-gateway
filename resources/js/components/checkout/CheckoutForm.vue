@@ -350,6 +350,21 @@ function emitPurchaseConfirmed(orderId, triggerType = 'approved') {
 
 const checkoutConversionPixelsRef = inject('checkoutConversionPixelsRef', null);
 
+function buildThankYouUrl(orderId, extra = {}) {
+    const params = new URLSearchParams();
+    params.set('order_id', String(orderId));
+    Object.entries(extra || {}).forEach(([key, value]) => {
+        if (value !== undefined && value !== null && String(value) !== '') {
+            params.set(key, String(value));
+        }
+    });
+    const token = String(props.checkoutSessionToken || '').trim();
+    if (token) {
+        params.set('checkout_session_token', token);
+    }
+    return `/checkout/obrigado?${params.toString()}`;
+}
+
 async function completeApprovedPurchase(orderId, redirectUrl, triggerType = 'approved') {
     const url = redirectUrl;
     if (!url) return;
@@ -1964,7 +1979,7 @@ async function submitStripeWalletPayment(paymentMethodId) {
         return;
     }
     if (data?.success && isCardPaymentApprovedStatus(data.status)) {
-        const url = data.redirect_url || (data.order_id ? `/checkout/obrigado?order_id=${data.order_id}` : null);
+        const url = data.redirect_url || (data.order_id ? buildThankYouUrl(data.order_id) : null);
         if (url) {
             await completeApprovedPurchase(data.order_id, url, 'approved');
         }
@@ -2171,7 +2186,7 @@ async function initMercadopagoBrick() {
                             if (isJson && payload.success && approved) {
                                 const url = payload.redirect_url
                                     || (payload.order_id
-                                        ? `/checkout/obrigado?order_id=${encodeURIComponent(String(payload.order_id))}&next=login`
+                                        ? buildThankYouUrl(payload.order_id, { next: 'login' })
                                         : null);
                                 if (url) {
                                     await completeApprovedPurchase(payload.order_id, url, 'approved');
@@ -2726,7 +2741,7 @@ function submit() {
                         await settleCardPaymentByPolling(data);
                         return;
                     }
-                    const url = data.redirect_url || (data.order_id ? `/checkout/obrigado?order_id=${data.order_id}` : null);
+                    const url = data.redirect_url || (data.order_id ? buildThankYouUrl(data.order_id) : null);
                     if (url && !url.replace(/\/$/, '').endsWith(window.location.origin + '/checkout')) {
                         await completeApprovedPurchase(data.order_id, url, 'approved');
                         return;
@@ -2761,7 +2776,7 @@ function submit() {
                         return;
                     }
                     if (data.order_id && isCardPaymentApprovedStatus(data.status)) {
-                        const fallback = `/checkout/obrigado?order_id=${encodeURIComponent(String(data.order_id))}&next=login`;
+                        const fallback = buildThankYouUrl(data.order_id, { next: 'login' });
                         await completeApprovedPurchase(data.order_id, fallback, 'approved');
                         return;
                     }

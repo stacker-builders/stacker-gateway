@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Webhooks;
 use App\Http\Controllers\Controller;
 use App\Services\MercadoPago\MercadoPagoCheckoutCompletionService;
 use App\Services\MercadoPago\MercadoPagoWebhookResolver;
+use App\Support\GatewayInboundWebhookAuth;
 use App\Support\GatewayWebhookTelemetry;
 use App\Support\PaymentWebhookDispatcher;
 use Illuminate\Http\JsonResponse;
@@ -16,11 +17,18 @@ class MercadoPagoWebhookController extends Controller
     /**
      * Handle Mercado Pago webhook (POST/GET /webhooks/gateways/mercadopago).
      * Suporta JSON (webhooks v1) e IPN legado (?topic=payment&id=).
-     * Responde 200 rápido e enfileira processamento — sem chamada síncrona à API.
+     * P1.2 / NEW-02: valida x-signature quando presente e houver webhook_secret.
+     * Responde 200 rápido e enfileira processamento — paid só via reconfirm API no job.
      */
     public function handle(Request $request): JsonResponse
     {
         GatewayWebhookTelemetry::record('mercadopago');
+
+        if (! GatewayInboundWebhookAuth::verifyMercadoPago($request, null)) {
+            Log::warning('MercadoPagoWebhook: x-signature inválida — ingestão rejeitada');
+
+            return response()->json(['message' => 'Invalid signature'], 401);
+        }
 
         $payload = $request->all();
         $parsed = $this->parseNotification($request, $payload);

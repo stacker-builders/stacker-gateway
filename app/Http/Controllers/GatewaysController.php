@@ -83,6 +83,7 @@ class GatewaysController extends Controller
             $versellSecretsConfigured = VersellCredentials::secretsConfigured($decrypted);
         }
 
+        $secretsConfigured = [];
         foreach ($credentialKeys as $keyDef) {
             $keyDef = is_array($keyDef) ? $keyDef : (array) $keyDef;
             $key = $keyDef['key'] ?? '';
@@ -96,8 +97,10 @@ class GatewaysController extends Controller
             $raw = $formSource[$key] ?? null;
             if ($type === 'boolean') {
                 $credentialValues[$key] = filter_var($raw, FILTER_VALIDATE_BOOLEAN);
-            } elseif ($type === 'password' && $slug === 'versell') {
-                // Nunca devolver secret Versell ao browser
+            } elseif ($type === 'password') {
+                // P0.5: nunca devolver secrets em claro (Inertia/JSON).
+                $configured = is_string($raw) && trim($raw) !== '';
+                $secretsConfigured[$key] = $configured;
                 $credentialValues[$key] = '';
             } else {
                 $credentialValues[$key] = $raw !== null && $raw !== '' ? (string) $raw : '';
@@ -109,6 +112,10 @@ class GatewaysController extends Controller
         $webhookHelp = null;
         if ($slug === 'pushinpay') {
             $webhookUrl = GatewayWebhookUrl::forGateway('pushinpay');
+            $webhookHelp = 'Cadastre esta URL HTTPS no painel Pushin Pay. Informe o Webhook Secret (HMAC SHA-256). Sem secret, os webhooks são rejeitados (401). Deixe o campo em branco ao salvar para preservar o valor já gravado.';
+        } elseif ($slug === 'spacepag') {
+            $webhookUrl = GatewayWebhookUrl::forGateway('spacepag');
+            $webhookHelp = 'Spacepag está oculto da ordem de cobrança padrão, mas o driver/webhook permanecem. Configure Webhook Secret (HMAC). Sem secret, callbacks retornam 401.';
         } elseif ($slug === 'woovi') {
             $webhookUrl = GatewayWebhookUrl::forGateway('woovi');
             $webhookHelp = 'Ao salvar ou testar a conexão, a Stacker registra nesta URL os eventos de pagamento, MED e reembolso, todos com a mesma senha (Webhook Secret). Se o campo estiver vazio, a senha é gerada e gravada. A URL precisa ser HTTPS pública (GETFY_WEBHOOK_PUBLIC_URL).';
@@ -228,7 +235,13 @@ class GatewaysController extends Controller
             'oauth_callback_url' => $oauthCallbackUrl,
             'oauth_connected' => $oauthConnected,
             'file_fields_configured' => $fileFieldsConfigured,
-            'secrets_configured' => $versellSecretsConfigured,
+            // Mapa key => bool (senhas mascaradas) + flags Versell aninhadas quando aplicável.
+            'secrets_configured' => $versellSecretsConfigured !== null
+                ? array_merge($secretsConfigured, is_array($versellSecretsConfigured) ? $versellSecretsConfigured : [])
+                : $secretsConfigured,
+            'webhook_auth_ready' => $slug === 'xpag'
+                ? (is_string($decrypted['client_secret'] ?? null) && trim((string) $decrypted['client_secret']) !== '')
+                : (is_string($decrypted['webhook_secret'] ?? null) && trim((string) $decrypted['webhook_secret']) !== ''),
             'last_pix_error' => $slug === 'okto'
                 ? (trim((string) ($decrypted['last_pix_error'] ?? '')) ?: null)
                 : null,
@@ -301,26 +314,15 @@ class GatewaysController extends Controller
                 $credentials[$key] = filter_var($v, FILTER_VALIDATE_BOOLEAN);
                 continue;
             }
-            if ($type === 'password' && $slug === 'cajupay' && $key === 'checkout_webhook_signing_secret') {
+            if ($type === 'password') {
                 $trimmed = is_string($v) ? trim($v) : '';
-                if ($trimmed === '' && ! empty($existingCredentials['checkout_webhook_signing_secret'])) {
-                    $credentials[$key] = $existingCredentials['checkout_webhook_signing_secret'];
-                    continue;
+                // Campo vazio = preservar existente (UI mascara secrets; não apaga na rotação parcial).
+                if ($trimmed === '' && ! empty($existingCredentials[$key])) {
+                    $credentials[$key] = $existingCredentials[$key];
+                } else {
+                    $credentials[$key] = $trimmed;
                 }
-            }
-            if ($type === 'password' && $slug === 'versell') {
-                $trimmed = is_string($v) ? trim($v) : '';
-                // Secret vazio: nestFromFlat preserva o existente
-                $credentials[$key] = $trimmed;
                 continue;
-            }
-            if ($type === 'password' && $slug === 'woovi' && $key === 'webhook_secret') {
-                $trimmed = is_string($v) ? trim($v) : '';
-                if ($trimmed === '' && ! empty($existingCredentials['webhook_secret'])) {
-                    $credentials[$key] = $existingCredentials['webhook_secret'];
-
-                    continue;
-                }
             }
             $credentials[$key] = is_string($v) ? trim($v) : '';
         }
@@ -447,6 +449,9 @@ class GatewaysController extends Controller
             }
             if ($isConnected && $slug === 'versell') {
                 $boot = app(VersellWebhookBootstrapService::class)->bootstrap($credentials);
+                if (is_array($boot['credentials'] ?? null)) {
+                    $credentials = $boot['credentials'];
+                }
                 if (! empty($boot['warning'])) {
                     $webhookWarning = $boot['warning'];
                 }
@@ -713,12 +718,18 @@ class GatewaysController extends Controller
                 $webhookWarning = null;
                 if ($diagnosis['ok']) {
                     $boot = app(VersellWebhookBootstrapService::class)->bootstrap($credentials);
+                    if (is_array($boot['credentials'] ?? null)) {
+                        $credentials = $boot['credentials'];
+                    }
                     if (! empty($boot['warning'])) {
                         $webhookWarning = $boot['warning'];
                     }
                 }
                 if ($credential) {
                     $credential->is_connected = $diagnosis['ok'];
+                    if (is_array($credentials) && $credentials !== []) {
+                        $credential->setEncryptedCredentials($credentials);
+                    }
                     $credential->save();
                 }
 

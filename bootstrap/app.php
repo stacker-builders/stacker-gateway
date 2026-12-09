@@ -38,6 +38,12 @@ return Application::configure(basePath: dirname(__DIR__))
             return url('/login');
         });
 
+        // Cookies do instalador são emitidos via setcookie() standalone (não cifrados pelo Laravel).
+        $middleware->encryptCookies(except: [
+            \App\Support\InstallerGuard::COOKIE_INSTALLER,
+            \App\Support\InstallerGuard::COOKIE_ADMIN_BOOTSTRAP,
+        ]);
+
         // Webhooks recebem POST de gateways externos sem CSRF token
         // Checkout pixel mirror usa sendBeacon + checkout_session_token (público, throttled)
         $middleware->validateCsrfTokens(except: [
@@ -55,6 +61,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->web(prepend: [
+            \App\Http\Middleware\AssignCspNonce::class,
             \App\Http\Middleware\ForceLocalCanonicalHost::class,
             \App\Http\Middleware\ForceHttpsWhenForwardedProto::class,
             \App\Http\Middleware\EnsureDockerSetup::class,
@@ -62,6 +69,7 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\ConfigureCheckoutIframeSession::class,
             \App\Http\Middleware\ApplyBrandingConfig::class,
         ], append: [
+            \App\Http\Middleware\EnsureCredentialSessionFresh::class,
             \App\Http\Middleware\RestrictCustomerImpersonation::class,
             \App\Http\Middleware\BlockMutationsWhenDemoMode::class,
             \App\Http\Middleware\SetPanelLocale::class,
@@ -69,6 +77,8 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\PreventCacheForHtml::class,
             \App\Http\Middleware\SecurityHeaders::class,
             \App\Http\Middleware\RunScheduleFallback::class,
+            // P3.3: no-op se GETFY_RLS_EXPERIMENTAL=false; limpa GUCs no terminate.
+            \App\Http\Middleware\ApplyRlsTenantContext::class,
         ]);
         $middleware->api(append: [
             \App\Http\Middleware\BlockMutationsWhenDemoMode::class,
@@ -94,6 +104,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'installer.access' => \App\Http\Middleware\EnsureInstallerAccess::class,
             'mp.balance.tool' => \App\Http\Middleware\EnsureMercadoPagoBalanceToolEnabled::class,
             'stacker.license' => \App\Http\Middleware\EnsureStackerLicense::class,
+            'rls.tenant' => \App\Http\Middleware\ApplyRlsTenantContext::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
@@ -125,18 +136,23 @@ return Application::configure(basePath: dirname(__DIR__))
             return null;
         });
 
+        // P2.2 / R2-19·R2-31: preservar HTTP 429 (não mascarar como 302) + Retry-After.
         $exceptions->render(function (ThrottleRequestsException $e, Request $request) {
             $message = 'Muitas tentativas. Aguarde alguns minutos e tente novamente.';
+            $headers = method_exists($e, 'getHeaders') ? $e->getHeaders() : [];
 
-            if ($request->header('X-Inertia')) {
-                return redirect()->back()->with('error', $message);
+            if ($request->expectsJson()
+                || $request->header('X-Inertia')
+                || $request->is('api/*')
+                || $request->is('checkout/pixel/*')
+                || $request->is('kyc', 'kyc/*')
+                || $request->is('login', 'login/*', 'plataforma/login', 'plataforma/login/*')
+                || $request->is('m/*/login', 'm/*/login/*', 'cadastro', 'cadastro/*')
+            ) {
+                return response()->json(['message' => $message], 429, $headers);
             }
 
-            if ($request->expectsJson()) {
-                return response()->json(['message' => $message], 429);
-            }
-
-            return redirect()->back()->with('error', $message);
+            return response($message, 429, $headers);
         });
 
         $exceptions->render(function (TokenMismatchException $e, Request $request) {
@@ -250,6 +266,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command($logsPrune)->everySixHours();
         $schedule->command('queue:prune-failed --hours=168')->dailyAt('04:00');
         $schedule->command('inbound-webhooks:prune --days=14')->dailyAt('04:15');
+        $schedule->command('gateway-webhooks:prune-receipts --days=90')->dailyAt('04:17');
         $schedule->command('model:prune', [
             '--model' => [\App\Models\MemberStudentActivityLog::class],
         ])->dailyAt('04:20');

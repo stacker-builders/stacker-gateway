@@ -74,29 +74,38 @@ class MetricsCaptureService
             is_array($payload['tracking'] ?? null) ? $payload['tracking'] : null
         );
 
-        $sessionKey = $this->resolveSessionKey($request, $payload);
-        $visitorKey = $this->resolveVisitorKey($request, $payload);
-
         $productId = isset($payload['product_id']) && is_string($payload['product_id']) && $payload['product_id'] !== ''
             ? $payload['product_id']
             : null;
-        $tenantId = isset($payload['tenant_id']) ? (int) $payload['tenant_id'] : null;
-        if ($tenantId === null && $productId) {
-            $tenantId = Product::query()->where('id', $productId)->value('tenant_id');
-            $tenantId = $tenantId !== null ? (int) $tenantId : null;
+        // Tenant sempre derivado do produto (nunca confiar no client).
+        $tenantId = null;
+        if ($productId) {
+            $productTenant = Product::query()->where('id', $productId)->value('tenant_id');
+            $tenantId = $productTenant !== null ? (int) $productTenant : null;
+            // product_id inexistente: não atribuir tenant_id do payload (NEW-13).
+            if ($tenantId === null) {
+                $productId = null;
+            }
         }
+
+        $sessionKey = $this->resolveSessionKey($request, $payload, $tenantId, $productId);
+        $visitorKey = $this->resolveVisitorKey($request, $payload);
 
         $affiliateRef = $tracking['ref'] ?? ($payload['affiliate_ref'] ?? null);
         $affiliateRef = is_string($affiliateRef) && $affiliateRef !== '' ? $affiliateRef : null;
-        $affiliateUserId = isset($payload['affiliate_user_id']) ? (int) $payload['affiliate_user_id'] : null;
-        if (! $affiliateUserId && $affiliateRef) {
-            $affiliateUserId = $this->resolveAffiliateUserIdFromRef($affiliateRef, $productId);
-        }
+        // P1.3: nunca confiar em affiliate_user_id do client — só enrollment aprovado via ref.
+        $affiliateUserId = $affiliateRef
+            ? $this->resolveAffiliateUserIdFromRef($affiliateRef, $productId)
+            : null;
         $campaignCode = $tracking['campaign_code'] ?? $tracking['campaign'] ?? $tracking['utm_campaign'] ?? null;
         $campaignCode = is_string($campaignCode) ? Str::limit($campaignCode, 120, '') : null;
 
         $now = now();
         $session = MetricsSession::query()->where('session_key', $sessionKey)->first();
+        if ($session && $this->sessionIncompatibleWithContext($session, $tenantId, $productId)) {
+            $sessionKey = (string) Str::uuid();
+            $session = null;
+        }
         if (! $session) {
             $session = MetricsSession::query()->create([
                 'session_key' => $sessionKey,
@@ -148,6 +157,12 @@ class MetricsCaptureService
 
         $isClick = in_array($eventName, MetricsEvent::clickEventNames(), true);
 
+        $safeOrderId = $this->authorizedOrderId(
+            isset($payload['order_id']) ? (int) $payload['order_id'] : null,
+            $session->tenant_id !== null ? (int) $session->tenant_id : $tenantId,
+            $session->product_id ?: $productId
+        );
+
         $event = MetricsEvent::query()->create([
             'event_id' => $eventId,
             'event_name' => $eventName,
@@ -158,7 +173,7 @@ class MetricsCaptureService
             'product_id' => $session->product_id,
             'offer_id' => $session->offer_id,
             'plan_id' => $session->plan_id,
-            'order_id' => $payload['order_id'] ?? null,
+            'order_id' => $safeOrderId,
             'checkout_session_id' => $payload['checkout_session_id'] ?? null,
             'affiliate_user_id' => $session->affiliate_user_id,
             'affiliate_ref' => $session->affiliate_ref,
@@ -251,9 +266,6 @@ class MetricsCaptureService
         if (! $session->plan_id && ! empty($payload['plan_id'])) {
             $session->plan_id = $payload['plan_id'];
         }
-        if (! $session->affiliate_user_id && ! empty($payload['affiliate_user_id'])) {
-            $session->affiliate_user_id = $payload['affiliate_user_id'];
-        }
         if (! $session->affiliate_user_id && ($session->affiliate_ref || $affiliateRef)) {
             $session->affiliate_user_id = $this->resolveAffiliateUserIdFromRef(
                 (string) ($session->affiliate_ref ?: $affiliateRef),
@@ -263,6 +275,23 @@ class MetricsCaptureService
 
         $merged = array_merge(is_array($session->tracking_params) ? $session->tracking_params : [], $tracking);
         $session->tracking_params = $merged;
+    }
+
+    private function sessionIncompatibleWithContext(MetricsSession $session, ?int $tenantId, ?string $productId): bool
+    {
+        if ($tenantId !== null && $session->tenant_id !== null && (int) $session->tenant_id !== $tenantId) {
+            return true;
+        }
+
+        if (
+            is_string($productId) && $productId !== ''
+            && is_string($session->product_id) && $session->product_id !== ''
+            && (string) $session->product_id !== (string) $productId
+        ) {
+            return true;
+        }
+
+        return false;
     }
 
     /**
@@ -284,17 +313,32 @@ class MetricsCaptureService
     /**
      * @param  array<string, mixed>  $payload
      */
-    private function resolveSessionKey(Request $request, array $payload): string
-    {
+    private function resolveSessionKey(
+        Request $request,
+        array $payload,
+        ?int $tenantId = null,
+        ?string $productId = null,
+    ): string {
+        $candidates = [];
         $fromPayload = $payload['session_key'] ?? null;
         if (is_string($fromPayload) && Str::isUuid($fromPayload)) {
-            return $fromPayload;
+            $candidates[] = $fromPayload;
         }
 
         $cookieName = (string) config('metrics_tracking.cookie_session', 'gf_msid');
         $fromCookie = $request->cookie($cookieName);
         if (is_string($fromCookie) && Str::isUuid($fromCookie)) {
-            return $fromCookie;
+            $candidates[] = $fromCookie;
+        }
+
+        foreach ($candidates as $candidate) {
+            $existing = MetricsSession::query()->where('session_key', $candidate)->first();
+            if ($existing === null) {
+                return $candidate;
+            }
+            if (! $this->sessionIncompatibleWithContext($existing, $tenantId, $productId)) {
+                return $candidate;
+            }
         }
 
         return (string) Str::uuid();
@@ -493,6 +537,23 @@ class MetricsCaptureService
             $session->converted_at = $session->converted_at ?? $occurred;
             $session->save();
         }
+    }
+
+    private function authorizedOrderId(?int $orderId, ?int $tenantId, ?string $productId): ?int
+    {
+        if ($orderId === null || $orderId <= 0) {
+            return null;
+        }
+
+        $q = Order::query()->whereKey($orderId);
+        if ($tenantId !== null) {
+            $q->where('tenant_id', $tenantId);
+        }
+        if (is_string($productId) && $productId !== '') {
+            $q->where('product_id', $productId);
+        }
+
+        return $q->exists() ? $orderId : null;
     }
 
     private function resolveAffiliateUserIdFromRef(string $ref, ?string $productId = null): ?int

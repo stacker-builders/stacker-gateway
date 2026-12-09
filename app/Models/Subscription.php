@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Rls\TenantOwnershipGuard;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Str;
@@ -39,6 +40,9 @@ class Subscription extends Model
             if (empty($sub->renewal_token)) {
                 $sub->renewal_token = static::generateRenewalToken();
             }
+        });
+        static::saving(function (Subscription $sub): void {
+            TenantOwnershipGuard::assertModelProductOwnership($sub);
         });
     }
 

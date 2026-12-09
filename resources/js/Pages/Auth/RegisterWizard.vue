@@ -182,8 +182,9 @@ async function validateCurrentStep() {
         try {
             const res = await window.axios.post('/cadastro/validar-email', { email });
             if (!res.data?.available) {
-                emailCheckMsg.value = 'Este e-mail já está em uso.';
-                wizardStepError.value = 'Este e-mail já está em uso. Escolha outro.';
+                const msg = res.data?.message || 'Este e-mail não está disponível.';
+                emailCheckMsg.value = msg;
+                wizardStepError.value = msg;
                 return false;
             }
             emailCheckMsg.value = '';
@@ -377,7 +378,7 @@ async function checkEmailBlur() {
         const res = await window.axios.post('/cadastro/validar-email', { email });
         emailCheckMsg.value = res.data?.available
             ? ''
-            : (res.data?.message || 'Este e-mail já está em uso.');
+            : (res.data?.message || 'Este e-mail não está disponível.');
     } catch {
         emailCheckMsg.value = '';
     }
@@ -396,7 +397,16 @@ async function lookupCnpjFromWizard(cnpj) {
     cnpjSituacaoWarning.value = '';
     cnpjOfficialRazaoHint.value = '';
     try {
-        const res = await window.axios.post('/cadastro/consultar-cnpj', { document: cnpj });
+        // Com Turnstile obrigatório, não consultar razão social sem token (R2-20 / R3-31).
+        if (props.registration_turnstile?.enabled && !String(turnstileToken.value || '').trim()) {
+            form.cnpj_suggested_razao_social = '';
+            return;
+        }
+        const payload = { document: cnpj };
+        if (String(turnstileToken.value || '').trim()) {
+            payload.turnstile_token = turnstileToken.value;
+        }
+        const res = await window.axios.post('/cadastro/consultar-cnpj', payload);
         if (seq !== cnpjLookupSeq) {
             return;
         }
@@ -903,13 +913,18 @@ function submitRegistration() {
                         <p v-if="form.errors.accept_terms_privacy" class="text-sm text-red-600">
                             {{ form.errors.accept_terms_privacy }}
                         </p>
-                        <div v-if="registration_turnstile?.enabled && registration_turnstile?.site_key" class="pt-2">
-                            <AuthTurnstileField
-                                :config="registration_turnstile"
-                                v-model="turnstileToken"
-                                :error="form.errors.turnstile_token"
-                            />
-                        </div>
+                    </div>
+
+                    <!-- P1.4: Turnstile disponível cedo para oráculos (ex.: consultar-cnpj), não só no submit. -->
+                    <div
+                        v-if="registration_turnstile?.enabled && registration_turnstile?.site_key"
+                        class="pt-2"
+                    >
+                        <AuthTurnstileField
+                            :config="registration_turnstile"
+                            v-model="turnstileToken"
+                            :error="form.errors.turnstile_token"
+                        />
                     </div>
 
                     <p

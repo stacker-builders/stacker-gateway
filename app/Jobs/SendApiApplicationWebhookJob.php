@@ -5,20 +5,22 @@ namespace App\Jobs;
 use App\Models\ApiApplication;
 use App\Models\Order;
 use App\Services\OrderFeeBreakdownService;
+use App\Support\Rls\AppliesRlsJobCleanup;
+use App\Support\Rls\RunsUnderRls;
+use App\Support\SafeOutboundHttp;
 use App\Support\WebhookCustomerPayload;
-use App\Support\WebhookUrlValidator;
 use InvalidArgumentException;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class SendApiApplicationWebhookJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use AppliesRlsJobCleanup;
+    use Dispatchable, InteractsWithQueue, Queueable, RunsUnderRls, SerializesModels;
 
     public int $tries = 3;
 
@@ -33,6 +35,13 @@ class SendApiApplicationWebhookJob implements ShouldQueue
 
     public function handle(): void
     {
+        $this->runUnderOrderRls($this->orderId, function () {
+            $this->handleWithinOrderContext();
+        });
+    }
+
+    private function handleWithinOrderContext(): void
+    {
         $order = Order::with('apiApplication')->find($this->orderId);
         if (! $order || ! $order->api_application_id) {
             return;
@@ -40,18 +49,6 @@ class SendApiApplicationWebhookJob implements ShouldQueue
 
         $app = $order->apiApplication;
         if (! $app || ! $app->webhook_url || ! $app->is_active) {
-            return;
-        }
-
-        try {
-            WebhookUrlValidator::assertAllowed((string) $app->webhook_url);
-        } catch (InvalidArgumentException $e) {
-            Log::warning('ApiApplication webhook URL blocked', [
-                'api_application_id' => $app->id,
-                'order_id' => $order->id,
-                'message' => $e->getMessage(),
-            ]);
-
             return;
         }
 
@@ -80,11 +77,11 @@ class SendApiApplicationWebhookJob implements ShouldQueue
         }
 
         try {
-            $response = Http::timeout(15)
-                ->withOptions(['allow_redirects' => false])
-                ->withHeaders($headers)
-                ->withBody($body, 'application/json')
-                ->post($app->webhook_url);
+            $response = SafeOutboundHttp::post(
+                (string) $app->webhook_url,
+                (string) $body,
+                $headers,
+            );
 
             if (! $response->successful()) {
                 Log::warning('ApiApplication webhook non-2xx', [
@@ -93,11 +90,15 @@ class SendApiApplicationWebhookJob implements ShouldQueue
                     'status' => $response->status(),
                 ]);
             }
+        } catch (InvalidArgumentException $e) {
+            Log::warning('ApiApplication webhook URL blocked', [
+                'api_application_id' => $app->id,
+                'order_id' => $order->id,
+            ]);
         } catch (\Throwable $e) {
             Log::warning('ApiApplication webhook failed', [
                 'api_application_id' => $app->id,
                 'order_id' => $order->id,
-                'message' => $e->getMessage(),
             ]);
             throw $e;
         }

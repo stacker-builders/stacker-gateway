@@ -4,14 +4,17 @@ namespace App\Http\Controllers\Webhooks;
 
 use App\Http\Controllers\Controller;
 use App\Models\Withdrawal;
-use App\Services\MerchantWithdrawalService;
+use App\Services\Payout\PayoutWebhookGuard;
 use App\Services\Versell\VersellPayoutStatuses;
+use App\Support\GatewayInboundWebhookAuth;
+use App\Support\GatewayWebhookEventDedup;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
 /**
  * Webhooks Cash Out Versell (transfer = mudança de status; cashout = falhas de envio).
+ * Autenticação oficial: X-Webhook-Secret. Efeitos financeiros só após reconfirmação API.
  */
 class VersellPayoutWebhookController extends Controller
 {
@@ -49,50 +52,78 @@ class VersellPayoutWebhookController extends Controller
             return response()->json(['message' => 'ok']);
         }
 
-        $meta = is_array($withdrawal->payout_meta) ? $withdrawal->payout_meta : [];
-        $meta['webhook_last_status'] = $status !== '' ? $status : null;
-        $meta['webhook_last_at'] = now()->toIso8601String();
-        $meta['webhook_route'] = $request->path();
-        if ($endToEndId !== '' && trim((string) $withdrawal->payout_external_id) !== $endToEndId) {
-            $withdrawal->payout_external_id = $endToEndId;
+        if (! GatewayInboundWebhookAuth::verifyVersell($request, $withdrawal->tenant_id)) {
+            return response()->json(['message' => 'Unauthorized'], 401);
         }
-        if ($idempotencyKey !== '' && empty($meta['idempotency_key'])) {
-            $meta['idempotency_key'] = $idempotencyKey;
+
+        $dedupKey = $request->path().':'.($endToEndId ?: $idempotencyKey).':'.$status.':'.$withdrawal->id;
+        $scope = GatewayWebhookEventDedup::defaultScope((int) $withdrawal->tenant_id, 'versell:tenant:'.$withdrawal->tenant_id);
+        if (! GatewayWebhookEventDedup::begin('versell', $dedupKey, $scope)) {
+            return response()->json(['message' => 'ok', 'duplicate' => true]);
         }
-        $withdrawal->update([
-            'payout_external_id' => $withdrawal->payout_external_id,
-            'payout_meta' => array_filter($meta, fn ($v) => $v !== null && $v !== ''),
-        ]);
 
-        $mapped = VersellPayoutStatuses::mapToLocal($status !== '' ? $status : null);
-        $isCashoutRoute = str_contains($request->path(), '/cashout');
+        try {
+            $meta = is_array($withdrawal->payout_meta) ? $withdrawal->payout_meta : [];
+            $meta['webhook_last_status'] = $status !== '' ? $status : null;
+            $meta['webhook_last_at'] = now()->toIso8601String();
+            $meta['webhook_route'] = $request->path();
+            if ($endToEndId !== '' && trim((string) $withdrawal->payout_external_id) !== $endToEndId) {
+                $withdrawal->payout_external_id = $endToEndId;
+            }
+            if ($idempotencyKey !== '' && empty($meta['idempotency_key'])) {
+                $meta['idempotency_key'] = $idempotencyKey;
+            }
+            $withdrawal->update([
+                'payout_external_id' => $withdrawal->payout_external_id,
+                'payout_meta' => array_filter($meta, fn ($v) => $v !== null && $v !== ''),
+            ]);
 
-        // Endpoint cashout = falhas de envio
-        if ($isCashoutRoute && $mapped !== 'paid') {
-            if (in_array($withdrawal->status, ['pending', 'processing'], true)) {
-                MerchantWithdrawalService::markFailed(
-                    $withdrawal->fresh(),
-                    'Payout Versell falhou (webhook cashout).'
-                );
+            $mapped = VersellPayoutStatuses::mapToLocal($status !== '' ? $status : null);
+            $isCashoutRoute = str_contains($request->path(), '/cashout');
+
+            // Endpoint cashout = falhas de envio — só se mapear para failed/refunded.
+            // Status desconhecido/vazio NÃO falha o saque (evita restituição por payload forjado).
+            $claimed = null;
+            if ($isCashoutRoute) {
+                $claimed = in_array($mapped, ['failed', 'refunded'], true) ? 'failed' : null;
+            } elseif ($mapped === 'failed' || $mapped === 'refunded') {
+                $claimed = 'failed';
+            } elseif ($mapped === 'paid') {
+                $claimed = 'paid';
             }
 
-            return response()->json(['message' => 'ok']);
-        }
+            if ($claimed === null) {
+                GatewayWebhookEventDedup::release('versell', $dedupKey, $scope);
 
-        if ($mapped === 'failed' && in_array($withdrawal->status, ['pending', 'processing'], true)) {
-            MerchantWithdrawalService::markFailed(
+                return response()->json(['message' => 'ok', 'ignored' => true]);
+            }
+
+            $result = PayoutWebhookGuard::applyConfirmedStatus(
                 $withdrawal->fresh(),
-                'Payout Versell falhou (webhook transfer).'
+                'versell',
+                $claimed,
+                $isCashoutRoute
+                    ? 'Payout Versell falhou (webhook cashout).'
+                    : 'Payout Versell falhou (webhook transfer).',
+                [
+                    'currency' => 'BRL',
+                ]
             );
-
-            return response()->json(['message' => 'ok']);
+            if (! empty($result['applied']) || ($result['result'] ?? null) === 'rejected') {
+                GatewayWebhookEventDedup::complete('versell', $dedupKey, scope: $scope);
+            } else {
+                GatewayWebhookEventDedup::release('versell', $dedupKey, $scope);
+            }
+        } catch (\Throwable $e) {
+            GatewayWebhookEventDedup::release('versell', $dedupKey, $scope, $e->getMessage());
+            throw $e;
         }
 
-        if ($mapped === 'paid' && in_array($withdrawal->status, ['pending', 'processing'], true)) {
-            MerchantWithdrawalService::markPaid($withdrawal->fresh());
-        }
-
-        return response()->json(['message' => 'ok']);
+        return response()->json([
+            'message' => 'ok',
+            'applied' => $result['applied'],
+            'result' => $result['result'],
+        ]);
     }
 
     private function findWithdrawal(string $endToEndId, string $idempotencyKey): ?Withdrawal

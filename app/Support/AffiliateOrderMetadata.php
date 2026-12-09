@@ -9,6 +9,28 @@ use App\Models\ProductAffiliateEnrollment;
 final class AffiliateOrderMetadata
 {
     /**
+     * P1.3 / R2-15: só ecoa/persiste ref com enrollment aprovado no produto (sem auto-indicação).
+     */
+    public static function sanitizePublicRef(Product $product, ?string $rawRef): string
+    {
+        $ref = trim((string) $rawRef);
+        if ($ref === '' || ! $product->affiliate_enabled) {
+            return '';
+        }
+
+        $enrollment = ProductAffiliateEnrollment::findApprovedByRefForProduct($ref, $product);
+        if ($enrollment === null) {
+            return '';
+        }
+
+        if ((int) $enrollment->affiliate_user_id === (int) $product->tenant_id) {
+            return '';
+        }
+
+        return $ref;
+    }
+
+    /**
      * @param  array<string, mixed>  $orderMetadata
      * @return array<string, mixed>
      */
@@ -22,20 +44,16 @@ final class AffiliateOrderMetadata
             return $orderMetadata;
         }
 
-        $ref = trim((string) ($affiliateRef ?? ''));
+        $ref = self::sanitizePublicRef($product, $affiliateRef);
         if ($ref === '' && $checkoutSession !== null) {
-            $ref = trim((string) ($checkoutSession->affiliate_ref ?? ''));
+            $ref = self::sanitizePublicRef($product, $checkoutSession->affiliate_ref);
         }
         if ($ref === '') {
             return $orderMetadata;
         }
 
         $enrollment = ProductAffiliateEnrollment::findApprovedByRefForProduct($ref, $product);
-        if ($enrollment === null || ! $product->affiliate_enabled) {
-            return $orderMetadata;
-        }
-
-        if ((int) $enrollment->affiliate_user_id === (int) $product->tenant_id) {
+        if ($enrollment === null) {
             return $orderMetadata;
         }
 

@@ -16,6 +16,8 @@ use App\Services\PlatformOrderAdminService;
 use App\Support\CajuPayCheckoutMetadata;
 use App\Support\GatewayPaymentCredentials;
 use App\Support\MercadoPagoCredentialCandidates;
+use App\Support\Rls\AppliesRlsJobCleanup;
+use App\Support\Rls\RlsContext;
 use App\Services\EfiPixRecorrenteService;
 use App\Services\Asaas\AsaasPixAutoRenewalService;
 use App\Services\Versell\VersellPixAutoRenewalService;
@@ -29,6 +31,7 @@ use Illuminate\Queue\SerializesModels;
 
 class ProcessPaymentWebhook implements ShouldQueue
 {
+    use AppliesRlsJobCleanup;
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     /** Tentativas extras cobrem race payment.created → payment.updated no Mercado Pago PIX. */
@@ -64,6 +67,21 @@ class ProcessPaymentWebhook implements ShouldQueue
             return;
         }
 
+        // P3.3: contexto a partir do pedido persistido (não do payload). No-op se RLS off.
+        $tenantId = (int) ($order->tenant_id ?? 0);
+        if ($tenantId > 0 && RlsContext::enabled()) {
+            RlsContext::runAsTenant($tenantId, function () use ($order) {
+                $this->processWebhookForOrder($order->fresh() ?? $order);
+            });
+
+            return;
+        }
+
+        $this->processWebhookForOrder($order);
+    }
+
+    private function processWebhookForOrder(Order $order): void
+    {
         $this->syncMercadoPagoGatewayId($order);
 
         if ($this->shouldProcessMercadoPagoPaidBranch($order) || $this->isConfirmedPaidWebhook()) {
@@ -135,6 +153,20 @@ class ProcessPaymentWebhook implements ShouldQueue
 
     private function resolveOrderForWebhook(): ?Order
     {
+        // Com RLS fail-closed, SELECT sem contexto não encontra o pedido.
+        // Resolver mínimo (DEFINER lab) → depois handle() entra em runAsTenant.
+        if (RlsContext::enabled()) {
+            $resolved = \App\Support\Rls\RlsWebhook::resolveOrderByGatewayTransaction(
+                $this->gatewaySlug,
+                $this->transactionId
+            );
+            if ($resolved !== null && $resolved['tenant_id'] > 0) {
+                return RlsContext::runAsTenant($resolved['tenant_id'], function () use ($resolved) {
+                    return Order::query()->find($resolved['order_id']);
+                });
+            }
+        }
+
         $order = Order::where('gateway', $this->gatewaySlug)
             ->where('gateway_id', $this->transactionId)
             ->first();
@@ -336,10 +368,7 @@ class ProcessPaymentWebhook implements ShouldQueue
             if ($apiStatus !== 'paid' && $trustedCajuCheckoutWebhook) {
                 $apiStatus = 'paid';
             }
-            if ($apiStatus !== 'paid' && $this->isTrustedBspayPaidWebhook()) {
-                // cashin.confirmed é a fonte de verdade; o extrato list da BSPay frequentemente não devolve a linha.
-                $apiStatus = 'paid';
-            }
+            // BSPay: webhook é apenas sinal; nunca confiar em cashin.confirmed sem reconfirmação via API.
             // Mercado Pago: NUNCA liberar só pelo webhook/evento. Fonte de verdade = GET /v1/payments/{id}
             // (status approved). Se a API falhar (null) ou ainda estiver pending → retry; rejected → não liberar.
             if ($apiStatus !== 'paid') {
@@ -502,14 +531,6 @@ class ProcessPaymentWebhook implements ShouldQueue
             'reconcile_mercadopago',
             'order_status_poll',
         ], true);
-    }
-
-    private function isTrustedBspayPaidWebhook(): bool
-    {
-        return $this->gatewaySlug === 'bspay'
-            && ($this->payload['webhook_source'] ?? '') === 'bspay_webhook'
-            && $this->event === 'order.paid'
-            && $this->status === 'paid';
     }
 
     private function fetchGatewayTransactionStatus(Order $order): ?string

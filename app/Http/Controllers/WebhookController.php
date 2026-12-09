@@ -6,12 +6,12 @@ use App\Http\Controllers\Concerns\LogsSellerActivity;
 use App\Models\Webhook;
 use App\Models\WebhookLog;
 use App\Services\SellerActivityLogService;
+use App\Support\SafeOutboundHttp;
 use App\Support\WebhookUrlValidator;
 use Illuminate\Http\JsonResponse;
 use InvalidArgumentException;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\Rule;
 
 class WebhookController extends Controller
@@ -68,6 +68,12 @@ class WebhookController extends Controller
 
         $tenantId = auth()->user()->tenant_id;
 
+        try {
+            WebhookUrlValidator::assertAllowed((string) $validated['url']);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
         $webhook = Webhook::create([
             'tenant_id' => $tenantId,
             'name' => $validated['name'],
@@ -117,6 +123,12 @@ class WebhookController extends Controller
             'product_ids' => ['nullable', 'array'],
             'product_ids.*' => ['required', 'string', 'exists:products,id'],
         ]);
+
+        try {
+            WebhookUrlValidator::assertAllowed((string) $validated['url']);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
 
         $updateData = [
             'name' => $validated['name'],
@@ -246,38 +258,20 @@ class WebhookController extends Controller
             'timestamp' => now()->toIso8601String(),
         ];
 
+        $token = null;
         try {
-            WebhookUrlValidator::assertAllowed((string) $webhook->url);
-        } catch (InvalidArgumentException $e) {
-            WebhookLog::create([
-                'webhook_id' => $webhook->id,
-                'event' => $eventSlug,
-                'event_label' => $eventLabel,
-                'request_payload' => array_merge($body, ['blocked' => true]),
-                'response_status' => null,
-                'response_body' => null,
-                'success' => false,
-                'error_message' => 'URL bloqueada: '.$e->getMessage(),
-                'source' => 'test',
-            ]);
-
-            return response()->json([
-                'success' => false,
-                'message' => $e->getMessage(),
-            ], 422);
-        }
-
-        $httpRequest = Http::timeout(15)
-            ->withOptions(['allow_redirects' => false])
-            ->withHeaders(['Content-Type' => 'application/json'])
-            ->withBody(json_encode($body), 'application/json');
-
-        if ($webhook->bearer_token) {
-            $httpRequest = $httpRequest->withToken($webhook->bearer_token);
+            $token = $webhook->bearer_token;
+        } catch (\Throwable) {
+            $token = null;
         }
 
         try {
-            $response = $httpRequest->post($webhook->url);
+            $response = SafeOutboundHttp::post(
+                (string) $webhook->url,
+                (string) json_encode($body),
+                ['Content-Type' => 'application/json'],
+                is_string($token) ? $token : null,
+            );
             $responseStatus = $response->status();
             $responseBody = $response->body();
             $success = $response->successful();
@@ -305,6 +299,23 @@ class WebhookController extends Controller
                 'success' => false,
                 'message' => 'A URL retornou status ' . $responseStatus . '. Verifique se o endpoint está configurado corretamente.',
             ], 422);
+        } catch (InvalidArgumentException $e) {
+            WebhookLog::create([
+                'webhook_id' => $webhook->id,
+                'event' => $eventSlug,
+                'event_label' => $eventLabel,
+                'request_payload' => array_merge($body, ['blocked' => true]),
+                'response_status' => null,
+                'response_body' => null,
+                'success' => false,
+                'error_message' => 'URL bloqueada: '.$e->getMessage(),
+                'source' => 'test',
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 422);
         } catch (\Throwable $e) {
             WebhookLog::create([
                 'webhook_id' => $webhook->id,
@@ -314,13 +325,13 @@ class WebhookController extends Controller
                 'response_status' => null,
                 'response_body' => null,
                 'success' => false,
-                'error_message' => $e->getMessage(),
+                'error_message' => 'Falha de entrega',
                 'source' => 'test',
             ]);
 
             return response()->json([
                 'success' => false,
-                'message' => 'Erro ao enviar: ' . $e->getMessage(),
+                'message' => 'Não foi possível enviar o evento de teste. Verifique a URL e tente novamente.',
             ], 500);
         }
     }

@@ -24,7 +24,7 @@ class MetricsTrackingController extends Controller
         $tenantId = auth()->user()->tenant_id;
         $period = $this->analytics->normalizePeriod((string) $request->query('period', 'hoje'));
         [$start, $end] = $this->analytics->resolveDateRange($request, $period);
-        $filters = $this->analytics->filtersFromRequest($request);
+        $filters = $this->analytics->filtersFromRequest($request, $tenantId !== null ? (int) $tenantId : null);
 
         $this->logAccess('dashboard', $filters, $period);
 
@@ -65,7 +65,7 @@ class MetricsTrackingController extends Controller
         $tenantId = auth()->user()->tenant_id;
         $period = $this->analytics->normalizePeriod((string) $request->query('period', '7dias'));
         [$start, $end] = $this->analytics->resolveDateRange($request, $period);
-        $filters = $this->analytics->filtersFromRequest($request);
+        $filters = $this->analytics->filtersFromRequest($request, $tenantId !== null ? (int) $tenantId : null);
         $dimension = (string) $request->query('dimension', 'utm_source');
 
         $this->logAccess('origins', array_merge($filters, ['dimension' => $dimension]), $period);
@@ -91,7 +91,7 @@ class MetricsTrackingController extends Controller
         $tenantId = auth()->user()->tenant_id;
         $period = $this->analytics->normalizePeriod((string) $request->query('period', '7dias'));
         [$start, $end] = $this->analytics->resolveDateRange($request, $period);
-        $filters = $this->analytics->filtersFromRequest($request);
+        $filters = $this->analytics->filtersFromRequest($request, $tenantId !== null ? (int) $tenantId : null);
 
         $this->logAccess('funnel', $filters, $period);
 
@@ -113,7 +113,7 @@ class MetricsTrackingController extends Controller
         $tenantId = auth()->user()->tenant_id;
         $period = $this->analytics->normalizePeriod((string) $request->query('period', '7dias'));
         [$start, $end] = $this->analytics->resolveDateRange($request, $period);
-        $filters = $this->analytics->filtersFromRequest($request);
+        $filters = $this->analytics->filtersFromRequest($request, $tenantId !== null ? (int) $tenantId : null);
         $search = trim((string) $request->query('q', ''));
 
         $this->logAccess('clicks', array_merge($filters, ['q' => $search]), $period);
@@ -182,7 +182,7 @@ class MetricsTrackingController extends Controller
         $tenantId = auth()->user()->tenant_id;
         $period = $this->analytics->normalizePeriod((string) $request->query('period', '7dias'));
         [$start, $end] = $this->analytics->resolveDateRange($request, $period);
-        $filters = $this->analytics->filtersFromRequest($request);
+        $filters = $this->analytics->filtersFromRequest($request, $tenantId !== null ? (int) $tenantId : null);
         $metric = in_array($request->query('metric'), ['conversions', 'events', 'revenue'], true)
             ? (string) $request->query('metric')
             : 'conversions';
@@ -223,7 +223,7 @@ class MetricsTrackingController extends Controller
         $tenantId = auth()->user()->tenant_id;
         $period = $this->analytics->normalizePeriod((string) $request->query('period', '7dias'));
         [$start, $end] = $this->analytics->resolveDateRange($request, $period);
-        $filters = $this->analytics->filtersFromRequest($request);
+        $filters = $this->analytics->filtersFromRequest($request, $tenantId !== null ? (int) $tenantId : null);
         $type = (string) $request->query('type', 'origins');
         $dimension = (string) $request->query('dimension', 'utm_source');
 

@@ -14,6 +14,7 @@ class SecurityHeadersMetaPixelTest extends TestCase
 
         $csp = (string) $response->headers->get('Content-Security-Policy');
         $this->assertNotSame('', $csp);
+        $this->assertStringNotContainsString("'unsafe-eval'", $csp);
         $this->assertStringContainsString('connect.facebook.net', $csp);
         $this->assertStringContainsString('https://www.facebook.com', $csp);
         $this->assertStringContainsString('https://graph.facebook.com', $csp);

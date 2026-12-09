@@ -7,6 +7,8 @@ use App\Models\Order;
 use App\Models\CheckoutSession;
 use App\Services\CademiService;
 use App\Services\SellerIntegrationVisibility;
+use App\Support\Rls\AppliesRlsJobCleanup;
+use App\Support\Rls\RunsUnderRls;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -17,7 +19,8 @@ use Illuminate\Support\Facades\Log;
 
 class CademiGrantAccessJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use AppliesRlsJobCleanup;
+    use Dispatchable, InteractsWithQueue, Queueable, RunsUnderRls, SerializesModels;
 
     public int $tries = 5;
 
@@ -29,6 +32,13 @@ class CademiGrantAccessJob implements ShouldQueue
     ) {}
 
     public function handle(): void
+    {
+        $this->runUnderOrderRls($this->orderId, function () {
+            $this->handleWithinOrderContext();
+        });
+    }
+
+    private function handleWithinOrderContext(): void
     {
         $integration = CademiIntegration::find($this->integrationId);
         if (! $integration || ! $integration->is_active) {

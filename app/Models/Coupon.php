@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Rls\TenantOwnershipGuard;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -21,6 +22,7 @@ class Coupon extends Model
         'min_amount',
         'max_uses',
         'used_count',
+        'reserved_count',
         'valid_from',
         'valid_until',
         'is_active',
@@ -33,10 +35,18 @@ class Coupon extends Model
             'min_amount' => 'decimal:2',
             'max_uses' => 'integer',
             'used_count' => 'integer',
+            'reserved_count' => 'integer',
             'valid_from' => 'datetime',
             'valid_until' => 'datetime',
             'is_active' => 'boolean',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(function (Coupon $coupon) {
+            TenantOwnershipGuard::assertModelProductOwnership($coupon);
+        });
     }
 
     /**
@@ -112,8 +122,11 @@ class Coupon extends Model
         if ($this->valid_until && $this->valid_until->isPast()) {
             return null;
         }
-        if ($this->max_uses !== null && (int) $this->used_count >= (int) $this->max_uses) {
-            return null;
+        if ($this->max_uses !== null) {
+            $reserved = (int) ($this->reserved_count ?? 0);
+            if (((int) $this->used_count + $reserved) >= (int) $this->max_uses) {
+                return null;
+            }
         }
         if ($this->min_amount !== null && $price < (float) $this->min_amount) {
             return null;

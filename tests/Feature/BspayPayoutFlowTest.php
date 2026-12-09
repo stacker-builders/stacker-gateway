@@ -174,6 +174,29 @@ class BspayPayoutFlowTest extends TestCase
             $this->markTestSkipped('withdrawals table');
         }
 
+        $cred = GatewayCredential::query()->firstOrNew([
+            'tenant_id' => null,
+            'gateway_slug' => 'bspay',
+        ]);
+        $cred->is_connected = true;
+        $cred->setEncryptedCredentials([
+            'client_id' => 'id',
+            'client_secret' => 'secret',
+        ]);
+        $cred->save();
+
+        Http::fake([
+            'https://api.bspay.co/v2/oauth/token' => Http::response([
+                'access_token' => 'jwt-token',
+                'expires_in' => 3600,
+            ], 200),
+            'https://api.bspay.co/v2/account/transactions/list' => Http::response([
+                'data' => [
+                    ['transaction_id' => 'bspay-cashout-wh', 'status' => 'confirmed', 'type' => 'cashout'],
+                ],
+            ], 200),
+        ]);
+
         $seller = User::factory()->create(['role' => User::ROLE_INFOPRODUTOR]);
         $seller->forceFill(['tenant_id' => $seller->id])->save();
 
@@ -196,6 +219,8 @@ class BspayPayoutFlowTest extends TestCase
             'data' => [
                 'transaction_id' => 'bspay-cashout-wh',
                 'status' => 'confirmed',
+                'amount' => '100.00',
+                'currency' => 'BRL',
             ],
         ], 'unused', null, 'cashout.confirmed');
 

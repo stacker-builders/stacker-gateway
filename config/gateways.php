@@ -56,6 +56,8 @@ return [
             'credential_keys' => [
                 ['key' => 'public_key', 'label' => 'Chave pública', 'type' => 'text'],
                 ['key' => 'secret_key', 'label' => 'Chave secreta', 'type' => 'password'],
+                // NEW-14: HMAC do corpo (X-Webhook-Signature / X-Signature) — fail-closed sem este valor.
+                ['key' => 'webhook_secret', 'label' => 'Webhook Secret (HMAC SHA-256 do corpo)', 'type' => 'password'],
                 ['key' => 'spacepag_payout_min_brl', 'label' => 'Mínimo líquido de payout (R$)', 'type' => 'text', 'optional' => true],
                 ['key' => 'spacepag_admin_fee_pix_brl', 'label' => 'Taxa PIX paga à Spacepag (R$ fixo)', 'type' => 'text', 'optional' => true],
                 ['key' => 'spacepag_admin_fee_pix_percent', 'label' => 'Taxa PIX paga à Spacepag (% entrada)', 'type' => 'text', 'optional' => true],
@@ -89,6 +91,7 @@ return [
             'credential_keys' => [
                 ['key' => 'client_id', 'label' => 'Client ID', 'type' => 'text'],
                 ['key' => 'client_secret', 'label' => 'Client Secret', 'type' => 'password'],
+                ['key' => 'webhook_secret', 'label' => 'Webhook Secret (HMAC legado opcional; origem oficial = IP BSPay)', 'type' => 'password', 'optional' => true],
                 ['key' => 'bspay_payout_min_brl', 'label' => 'Mínimo líquido de payout (R$)', 'type' => 'text', 'optional' => true],
                 ['key' => 'bspay_admin_fee_pix_brl', 'label' => 'Taxa PIX paga à BSPay (R$ fixo)', 'type' => 'text', 'optional' => true],
                 ['key' => 'bspay_admin_fee_pix_percent', 'label' => 'Taxa PIX paga à BSPay (% entrada)', 'type' => 'text', 'optional' => true],
@@ -231,6 +234,8 @@ return [
             'credential_keys' => [
                 ['key' => 'public_key', 'label' => 'Public Key', 'type' => 'text'],
                 ['key' => 'access_token', 'label' => 'Access Token', 'type' => 'password'],
+                // NEW-02 / P1.2: opcional — quando preenchido, x-signature inbound é validada (HMAC).
+                ['key' => 'webhook_secret', 'label' => 'Webhook Secret (assinatura secreta do painel MP — header x-signature)', 'type' => 'password', 'optional' => true],
                 ['key' => 'sandbox', 'label' => 'Usar sandbox (credenciais de teste)', 'type' => 'boolean'],
                 ['key' => 'mercadopago_admin_fee_pix_brl', 'label' => 'Taxa PIX paga ao Mercado Pago (R$ fixo)', 'type' => 'text', 'optional' => true],
                 ['key' => 'mercadopago_admin_fee_pix_percent', 'label' => 'Taxa PIX paga ao Mercado Pago (% entrada)', 'type' => 'text', 'optional' => true],
@@ -251,6 +256,8 @@ return [
             'driver' => \App\Gateways\PushinPay\PushinPayDriver::class,
             'credential_keys' => [
                 ['key' => 'api_token', 'label' => 'API Token', 'type' => 'password'],
+                // NEW-14: obrigatório para autenticar webhooks (fail-closed sem secret).
+                ['key' => 'webhook_secret', 'label' => 'Webhook Secret (HMAC SHA-256 — headers X-Webhook-Signature / X-Signature)', 'type' => 'password'],
                 ['key' => 'sandbox', 'label' => 'Usar ambiente de homologação (sandbox)', 'type' => 'boolean'],
                 ['key' => 'pushinpay_admin_fee_pix_brl', 'label' => 'Taxa PIX paga à Pushin Pay (R$ fixo)', 'type' => 'text', 'optional' => true],
                 ['key' => 'pushinpay_admin_fee_pix_percent', 'label' => 'Taxa PIX paga à Pushin Pay (% entrada)', 'type' => 'text', 'optional' => true],
@@ -294,6 +301,7 @@ return [
             'credential_keys' => [
                 ['key' => 'secret_key', 'label' => 'Secret Key', 'type' => 'password'],
                 ['key' => 'public_key', 'label' => 'Public Key', 'type' => 'text'],
+                ['key' => 'webhook_secret', 'label' => 'Webhook signing secret (X-Hub-Signature)', 'type' => 'password', 'optional' => true, 'hint' => 'Segredo de assinatura do painel Pagar.me (não use a Secret Key da API). Quando preenchido, X-Hub-Signature torna-se obrigatória.'],
                 ['key' => 'sandbox', 'label' => 'Sandbox', 'type' => 'boolean'],
                 ['key' => 'pagarme_admin_fee_pix_brl', 'label' => 'Taxa PIX paga à Pagar.me (R$ fixo)', 'type' => 'text', 'optional' => true],
                 ['key' => 'pagarme_admin_fee_pix_percent', 'label' => 'Taxa PIX paga à Pagar.me (% entrada)', 'type' => 'text', 'optional' => true],
@@ -394,6 +402,7 @@ return [
                 ['key' => 'versell_admin_fee_pix_percent', 'label' => 'Taxa PIX paga à Versell (% entrada)', 'type' => 'text', 'optional' => true, 'group' => 'cash_out', 'group_label' => 'Versell — Cash Out'],
                 ['key' => 'versell_admin_fee_payout_brl', 'label' => 'Taxa de saque paga à Versell (R$ fixo)', 'type' => 'text', 'optional' => true, 'group' => 'cash_out', 'group_label' => 'Versell — Cash Out'],
                 ['key' => 'versell_admin_fee_payout_percent', 'label' => 'Taxa de saque paga à Versell (% saída)', 'type' => 'text', 'optional' => true, 'group' => 'cash_out', 'group_label' => 'Versell — Cash Out'],
+                ['key' => 'webhook_secret', 'label' => 'Webhook Secret (X-Webhook-Secret — obrigatório para autenticar callbacks)', 'type' => 'password', 'optional' => true, 'group' => 'cash_out', 'group_label' => 'Versell — Cash Out'],
             ],
         ],
         'cielo' => [
@@ -536,13 +545,14 @@ return [
     'platform_acquirer_slugs' => [
         'cajupay',
         'efi',
-        // 'spacepag', // oculto da UI (Financeiro → Adquirentes) e da ordem de cobrança
+        // 'spacepag', // oculto da UI (Financeiro → Adquirentes) e da ordem de cobrança — driver mantido
         'woovi',
         // 'bspay', // oculto da UI (Financeiro → Adquirentes) e da ordem de cobrança
         'onlyup',
         'mercadopago',
         'pagarme',
         'pagbank',
+        'pushinpay', // P0.6: necessário para configurar webhook_secret (fail-closed)
         'asaas',
         'stripe',
         'paypal',

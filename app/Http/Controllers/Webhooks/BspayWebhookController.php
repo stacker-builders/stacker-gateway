@@ -6,8 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\Withdrawal;
 use App\Services\Bspay\BspayMedService;
-use App\Services\MerchantWithdrawalService;
+use App\Services\Payout\PayoutWebhookGuard;
 use App\Support\GatewayInboundWebhookAuth;
+use App\Support\GatewayWebhookEventDedup;
 use App\Support\PaymentWebhookDispatcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -51,13 +52,27 @@ class BspayWebhookController extends Controller
             return response()->json(['message' => 'Unauthorized'], 401);
         }
 
-        PaymentWebhookDispatcher::dispatch(
-            'bspay',
-            (string) $order->gateway_id,
-            'order.paid',
-            'paid',
-            array_merge($request->all(), ['webhook_source' => 'bspay_webhook'])
-        );
+        $eventId = $this->webhookEventId($request, $event, $transactionId);
+        $scope = GatewayWebhookEventDedup::defaultScope((int) $order->tenant_id, 'bspay:tenant:'.$order->tenant_id);
+        if (! GatewayWebhookEventDedup::begin('bspay', $eventId, $scope)) {
+            return response()->json(['received' => true, 'duplicate' => true]);
+        }
+
+        try {
+            // Sinal apenas — ProcessPaymentWebhook reconfirma via API (sem trust do payload).
+            // Conclusão financeira é idempotente no job; liberamos a trava curta após enqueue.
+            PaymentWebhookDispatcher::dispatch(
+                'bspay',
+                (string) $order->gateway_id,
+                'order.paid',
+                'paid',
+                array_merge($request->all(), ['webhook_source' => 'bspay_webhook'])
+            );
+            GatewayWebhookEventDedup::release('bspay', $eventId, $scope);
+        } catch (\Throwable $e) {
+            GatewayWebhookEventDedup::release('bspay', $eventId, $scope, $e->getMessage());
+            throw $e;
+        }
 
         return response()->json(['received' => true]);
     }
@@ -81,9 +96,17 @@ class BspayWebhookController extends Controller
             return response()->json(['message' => 'Unauthorized'], 401);
         }
 
+        $eventId = $this->webhookEventId($request, $event, (string) ($transactionId ?? $order->id));
+        $scope = GatewayWebhookEventDedup::defaultScope((int) $order->tenant_id, 'bspay:tenant:'.$order->tenant_id);
+        if (! GatewayWebhookEventDedup::begin('bspay', $eventId, $scope)) {
+            return response()->json(['received' => true, 'duplicate' => true]);
+        }
+
         try {
             app(BspayMedService::class)->handleWebhookEvent($event, $request->all(), $order);
+            GatewayWebhookEventDedup::complete('bspay', $eventId, scope: $scope);
         } catch (\Throwable $e) {
+            GatewayWebhookEventDedup::release('bspay', $eventId, $scope, $e->getMessage());
             Log::warning('Bspay webhook: falha ao processar MED', [
                 'event' => $event,
                 'order_id' => $order->id,
@@ -150,17 +173,46 @@ class BspayWebhookController extends Controller
             return response()->json(['message' => 'Unauthorized'], 401);
         }
 
-        if ($event === 'cashout.confirmed' && in_array($withdrawal->status, ['pending', 'processing'], true)) {
-            MerchantWithdrawalService::markPaid($withdrawal->fresh());
-        } elseif (in_array($event, ['cashout.failed', 'cashout.refunded'], true)
-            && in_array($withdrawal->status, ['pending', 'processing'], true)) {
-            MerchantWithdrawalService::markFailed(
-                $withdrawal->fresh(),
-                'Payout BSPay falhou (webhook '.$event.').'
-            );
+        $eventId = $this->webhookEventId($request, $event, $transactionId.':'.$withdrawal->id);
+        $scope = GatewayWebhookEventDedup::defaultScope((int) $withdrawal->tenant_id, 'bspay:tenant:'.$withdrawal->tenant_id);
+        if (! GatewayWebhookEventDedup::begin('bspay', $eventId, $scope)) {
+            return response()->json(['received' => true, 'duplicate' => true]);
         }
 
-        return response()->json(['received' => true]);
+        $claimed = match ($event) {
+            'cashout.confirmed' => 'paid',
+            default => 'failed',
+        };
+
+        $amount = $this->scalar($request, 'amount');
+        $currency = $this->scalar($request, 'currency') ?? 'BRL';
+
+        try {
+            $result = PayoutWebhookGuard::applyConfirmedStatus(
+                $withdrawal->fresh(),
+                'bspay',
+                $claimed,
+                'Payout BSPay falhou (webhook '.$event.').',
+                [
+                    'amount' => $amount,
+                    'currency' => $currency,
+                ]
+            );
+            if (! empty($result['applied']) || ($result['result'] ?? null) === 'rejected') {
+                GatewayWebhookEventDedup::complete('bspay', $eventId, scope: $scope);
+            } else {
+                GatewayWebhookEventDedup::release('bspay', $eventId, $scope);
+            }
+        } catch (\Throwable $e) {
+            GatewayWebhookEventDedup::release('bspay', $eventId, $scope, $e->getMessage());
+            throw $e;
+        }
+
+        return response()->json([
+            'received' => true,
+            'applied' => $result['applied'],
+            'result' => $result['result'],
+        ]);
     }
 
     private function findBspayWithdrawal(Request $request, string $transactionId): ?Withdrawal
@@ -182,6 +234,16 @@ class BspayWebhookController extends Controller
             ->where('payout_provider', 'bspay')
             ->where('id', (int) $externalId)
             ->first();
+    }
+
+    private function webhookEventId(Request $request, string $event, string $fallbackKey): string
+    {
+        $header = $request->header('X-Webhook-Id') ?: $request->header('X-BSPay-Id');
+        if (is_string($header) && trim($header) !== '') {
+            return $event.':'.trim($header);
+        }
+
+        return $event.':'.$fallbackKey;
     }
 
     private function eventName(Request $request): string

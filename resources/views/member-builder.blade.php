@@ -25,7 +25,7 @@
             'platform_app_name' => $platform_app_name ?? config('getfy.app_name', config('app.name')),
         ];
     @endphp
-    <script>
+    <script @if(!empty($cspNonce)) nonce="{{ $cspNonce }}" @endif>
         window.__MEMBER_BUILDER__ = @json($memberBuilderData);
     </script>
 </body>

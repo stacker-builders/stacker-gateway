@@ -43,12 +43,18 @@ class WebhookConfigController extends Controller
             'rotate_secret' => ['sometimes', 'boolean'],
         ]);
 
-        $result = $this->webhookConfigService->provisionForApi(
-            $ctx->application,
-            $validated['webhook_url'],
-            (bool) ($validated['webhook_enabled'] ?? true),
-            (bool) ($validated['rotate_secret'] ?? false),
-        );
+        try {
+            $result = $this->webhookConfigService->provisionForApi(
+                $ctx->application,
+                $validated['webhook_url'],
+                (bool) ($validated['webhook_enabled'] ?? true),
+                (bool) ($validated['rotate_secret'] ?? false),
+            );
+        } catch (\InvalidArgumentException $e) {
+            throw ValidationException::withMessages([
+                'webhook_url' => $e->getMessage(),
+            ]);
+        }
 
         $this->logApiWebhook(
             $ctx,

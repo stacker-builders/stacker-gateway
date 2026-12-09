@@ -17,6 +17,15 @@ class GatewayCredential extends Model
         'is_enabled',
     ];
 
+    /**
+     * Blob criptografado — nunca serializar em JSON/Inertia/API.
+     *
+     * @var list<string>
+     */
+    protected $hidden = [
+        'credentials',
+    ];
+
     protected function casts(): array
     {
         return [

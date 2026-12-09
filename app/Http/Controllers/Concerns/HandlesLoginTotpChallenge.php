@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Concerns;
 
 use App\Models\User;
+use App\Services\Auth\CredentialSessionRevoker;
 use App\Services\Platform\PlatformTotpService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -72,6 +73,7 @@ trait HandlesLoginTotpChallenge
 
         Auth::login($user, $remember);
         $request->session()->regenerate();
+        CredentialSessionRevoker::stampSession($request, $user);
 
         if ($panel === 'seller' && $user->canAccessSellerPanel()) {
             $request->session()->put('panel_context', 'seller');

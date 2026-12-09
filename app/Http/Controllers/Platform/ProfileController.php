@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Platform;
 
 use App\Http\Controllers\Controller;
+use App\Services\Auth\CredentialSessionRevoker;
 use App\Services\Platform\PlatformTotpService;
+use App\Services\PlatformAuditService;
 use App\Services\StorageService;
 use App\Support\RemoteStorage;
 use Illuminate\Http\RedirectResponse;
@@ -32,6 +34,7 @@ class ProfileController extends Controller
                 'avatar_url' => $user->avatar ? app(StorageService::class)->url($user->avatar) : null,
             ],
             'totp_enabled' => PlatformTotpService::isEnabledFor($user),
+            'totp_pending' => PlatformTotpService::hasPendingEnrollment($user),
         ]);
     }
 
@@ -41,17 +44,43 @@ class ProfileController extends Controller
         if (! $user) {
             abort(403);
         }
+        // Sempre reconsultar: checks sensíveis não podem usar atributos stale da sessão.
+        $user = $user->fresh();
+        if (! $user) {
+            abort(403);
+        }
 
-        $validated = $request->validate([
+        $emailChanging = strtolower(trim((string) $request->input('email'))) !== strtolower(trim((string) $user->email));
+
+        $rules = [
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user)],
             'avatar' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,gif', 'max:2048'],
-        ], [
+        ];
+        if ($emailChanging) {
+            $rules['current_password'] = ['required', 'string'];
+        }
+
+        $validated = $request->validate($rules, [
             'email.unique' => 'Este e-mail já está em uso por outra conta.',
+            'current_password.required' => 'Informe a senha atual para alterar o e-mail.',
         ]);
 
+        if ($emailChanging) {
+            if (! Hash::check((string) $validated['current_password'], $user->password)) {
+                return redirect()->back()->withErrors(['current_password' => 'A senha atual está incorreta.'])->withInput();
+            }
+            if (PlatformTotpService::isEnabledFor($user)) {
+                $totp = trim((string) $request->input('totp_code', ''));
+                if ($totp === '' || ! PlatformTotpService::verifyCodeForUser($user, $totp)) {
+                    return redirect()->back()->withErrors(['totp_code' => 'Código 2FA inválido.'])->withInput();
+                }
+            }
+        }
+
+        $previousEmail = (string) $user->email;
         $user->name = $validated['name'];
-        if ($user->email !== $validated['email']) {
+        if ($emailChanging) {
             $user->email = $validated['email'];
             $user->email_verified_at = null;
         }
@@ -74,12 +103,25 @@ class ProfileController extends Controller
 
         $user->save();
 
+        if ($emailChanging) {
+            CredentialSessionRevoker::afterSensitiveIdentityChange(
+                $user->fresh(),
+                $request,
+                true,
+                $previousEmail
+            );
+            PlatformAuditService::log('platform.profile.email_changed', [
+                'from' => $previousEmail,
+                'to' => $user->email,
+            ], $request);
+        }
+
         return redirect()->route('plataforma.profile.index')->with('success', 'Perfil atualizado.');
     }
 
     public function updatePassword(Request $request): RedirectResponse
     {
-        $user = $request->user();
+        $user = $request->user()?->fresh();
         if (! $user) {
             abort(403);
         }
@@ -101,7 +143,9 @@ class ProfileController extends Controller
         $user->password = Hash::make($validated['password']);
         $user->save();
 
-        return redirect()->route('plataforma.profile.index')->with('success', 'Senha alterada.');
+        CredentialSessionRevoker::afterPasswordChange($user->fresh(), $request, $validated['password'], true);
+        PlatformAuditService::log('platform.profile.password_changed', [], $request);
+
+        return redirect()->route('plataforma.profile.index')->with('success', 'Senha alterada. Outras sessões foram encerradas.');
     }
 }
-

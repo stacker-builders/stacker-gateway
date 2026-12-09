@@ -11,6 +11,7 @@ const props = defineProps({
     beginUrl: { type: String, required: true },
     confirmUrl: { type: String, required: true },
     disableUrl: { type: String, required: true },
+    cancelUrl: { type: String, default: '' },
     context: {
         type: String,
         default: 'seller',
@@ -28,8 +29,11 @@ const totpSetup = ref(null);
 const totpQrDataUrl = ref('');
 const totpQrError = ref('');
 const totpEnrolling = ref(false);
-const totpForm = useForm({ totp_code: '' });
-const totpDisableForm = useForm({ totp_code: '' });
+const beginPassword = ref('');
+const beginCurrentTotp = ref('');
+const beginError = ref('');
+const totpForm = useForm({ totp_code: '', current_password: '' });
+const totpDisableForm = useForm({ totp_code: '', current_password: '' });
 
 const enabledDescription = computed(() => {
     if (props.context === 'platform') {
@@ -69,20 +73,55 @@ watch(totpSetup, (setup) => {
 });
 
 async function beginTotpEnrollment() {
+    beginError.value = '';
+    if (!beginPassword.value) {
+        beginError.value = 'Informe a senha atual para iniciar o 2FA.';
+        return;
+    }
+    if (props.totp_enabled && !beginCurrentTotp.value) {
+        beginError.value = 'Informe o código 2FA atual para substituir o autenticador.';
+        return;
+    }
+
     totpEnrolling.value = true;
     totpQrDataUrl.value = '';
     totpQrError.value = '';
     try {
-        const { data } = await axios.post(props.beginUrl, {}, {
+        const { data } = await axios.post(props.beginUrl, {
+            current_password: beginPassword.value,
+            totp_code: beginCurrentTotp.value || null,
+        }, {
             headers: { 'X-XSRF-TOKEN': getCsrfToken(), Accept: 'application/json' },
         });
         totpSetup.value = data;
         await renderTotpQr(data);
-    } catch {
-        window.alert('Não foi possível iniciar a configuração do 2FA.');
+        beginPassword.value = '';
+        beginCurrentTotp.value = '';
+    } catch (err) {
+        const msg = err?.response?.data?.message
+            || err?.response?.data?.errors?.current_password?.[0]
+            || err?.response?.data?.errors?.totp_code?.[0]
+            || 'Não foi possível iniciar a configuração do 2FA.';
+        beginError.value = msg;
     } finally {
         totpEnrolling.value = false;
     }
+}
+
+async function cancelPendingEnrollment() {
+    if (!props.cancelUrl) {
+        totpSetup.value = null;
+        return;
+    }
+    try {
+        await axios.post(props.cancelUrl, {}, {
+            headers: { 'X-XSRF-TOKEN': getCsrfToken(), Accept: 'application/json' },
+        });
+    } catch {
+        // ignore
+    }
+    totpSetup.value = null;
+    totpQrDataUrl.value = '';
 }
 
 function confirmTotp() {
@@ -124,16 +163,38 @@ function disableTotp() {
                 {{ disabledDescription }}
             </p>
 
-            <div v-if="!totp_enabled && !totpSetup">
+            <div v-if="!totpSetup" class="space-y-3">
+                <div class="max-w-sm space-y-2">
+                    <label class="block text-sm font-medium text-zinc-700 dark:text-zinc-300">Senha atual</label>
+                    <input
+                        v-model="beginPassword"
+                        type="password"
+                        autocomplete="current-password"
+                        class="w-full rounded-xl border border-zinc-300 px-4 py-2.5 text-sm dark:border-zinc-600 dark:bg-zinc-800"
+                    />
+                </div>
+                <div v-if="totp_enabled" class="max-w-sm space-y-2">
+                    <label class="block text-sm font-medium text-zinc-700 dark:text-zinc-300">Código 2FA atual</label>
+                    <input
+                        v-model="beginCurrentTotp"
+                        type="text"
+                        inputmode="numeric"
+                        maxlength="6"
+                        autocomplete="one-time-code"
+                        class="w-full rounded-xl border border-zinc-300 px-4 py-2.5 text-sm tracking-widest dark:border-zinc-600 dark:bg-zinc-800"
+                    />
+                </div>
+                <p v-if="beginError" class="text-sm text-red-600 dark:text-red-400">{{ beginError }}</p>
                 <Button type="button" :disabled="totpEnrolling" @click="beginTotpEnrollment">
                     <Loader2 v-if="totpEnrolling" class="mr-2 h-4 w-4 animate-spin" />
-                    Configurar 2FA
+                    {{ totp_enabled ? 'Substituir autenticador' : 'Configurar 2FA' }}
                 </Button>
             </div>
 
             <div v-if="totpSetup" class="space-y-4 rounded-xl border border-zinc-200 p-4 dark:border-zinc-600">
                 <p class="text-sm text-zinc-700 dark:text-zinc-300">
                     Escaneie o QR code com Google Authenticator, Microsoft Authenticator ou similar.
+                    O 2FA atual permanece ativo até a confirmação.
                 </p>
 
                 <div class="flex flex-col items-center gap-3 sm:flex-row sm:items-start">
@@ -164,45 +225,74 @@ function disableTotp() {
                         >
                             {{ totpSetup.secret }}
                         </code>
-                        <p class="text-xs">
-                            Depois de adicionar a conta, digite o código de 6 dígitos gerado pelo app para concluir a ativação.
-                        </p>
                     </div>
                 </div>
 
-                <div>
-                    <label class="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                        Código do autenticador
-                    </label>
-                    <input
-                        v-model="totpForm.totp_code"
-                        type="text"
-                        inputmode="numeric"
-                        maxlength="6"
-                        autocomplete="one-time-code"
-                        placeholder="000000"
-                        class="w-full max-w-xs rounded-xl border border-zinc-300 px-4 py-2.5 text-sm tracking-widest dark:border-zinc-600 dark:bg-zinc-800"
-                    />
-                    <p v-if="totpForm.errors.totp_code" class="mt-1 text-sm text-red-600 dark:text-red-400">
-                        {{ totpForm.errors.totp_code }}
-                    </p>
+                <div class="grid gap-3 sm:grid-cols-2">
+                    <div>
+                        <label class="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                            Senha atual
+                        </label>
+                        <input
+                            v-model="totpForm.current_password"
+                            type="password"
+                            autocomplete="current-password"
+                            class="w-full rounded-xl border border-zinc-300 px-4 py-2.5 text-sm dark:border-zinc-600 dark:bg-zinc-800"
+                        />
+                        <p v-if="totpForm.errors.current_password" class="mt-1 text-sm text-red-600 dark:text-red-400">
+                            {{ totpForm.errors.current_password }}
+                        </p>
+                    </div>
+                    <div>
+                        <label class="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                            Código do novo autenticador
+                        </label>
+                        <input
+                            v-model="totpForm.totp_code"
+                            type="text"
+                            inputmode="numeric"
+                            maxlength="6"
+                            autocomplete="one-time-code"
+                            placeholder="000000"
+                            class="w-full rounded-xl border border-zinc-300 px-4 py-2.5 text-sm tracking-widest dark:border-zinc-600 dark:bg-zinc-800"
+                        />
+                        <p v-if="totpForm.errors.totp_code" class="mt-1 text-sm text-red-600 dark:text-red-400">
+                            {{ totpForm.errors.totp_code }}
+                        </p>
+                    </div>
                 </div>
-                <Button type="button" :disabled="totpForm.processing" @click="confirmTotp">
-                    Confirmar e ativar 2FA
-                </Button>
+                <div class="flex flex-wrap gap-2">
+                    <Button type="button" :disabled="totpForm.processing" @click="confirmTotp">
+                        Confirmar e ativar 2FA
+                    </Button>
+                    <Button type="button" variant="outline" @click="cancelPendingEnrollment">
+                        Cancelar
+                    </Button>
+                </div>
             </div>
 
             <form v-if="totp_enabled" class="flex flex-wrap items-end gap-3" @submit.prevent="disableTotp">
+                <div class="min-w-[12rem] flex-1">
+                    <label class="text-sm font-medium text-zinc-700 dark:text-zinc-300">Senha atual</label>
+                    <input
+                        v-model="totpDisableForm.current_password"
+                        type="password"
+                        autocomplete="current-password"
+                        class="w-full rounded-xl border border-zinc-300 px-4 py-2.5 text-sm dark:border-zinc-600 dark:bg-zinc-800"
+                    />
+                </div>
                 <div class="min-w-[12rem] flex-1">
                     <label class="text-sm font-medium text-zinc-700 dark:text-zinc-300">Código para desativar</label>
                     <input
                         v-model="totpDisableForm.totp_code"
                         type="text"
+                        inputmode="numeric"
                         maxlength="6"
-                        class="mt-1 w-full rounded-xl border border-zinc-300 px-4 py-2.5 text-sm dark:border-zinc-600 dark:bg-zinc-800"
+                        autocomplete="one-time-code"
+                        class="w-full rounded-xl border border-zinc-300 px-4 py-2.5 text-sm tracking-widest dark:border-zinc-600 dark:bg-zinc-800"
                     />
                 </div>
-                <Button type="submit" variant="outline" :disabled="totpDisableForm.processing">
+                <Button type="submit" variant="destructive" :disabled="totpDisableForm.processing">
                     Desativar 2FA
                 </Button>
             </form>

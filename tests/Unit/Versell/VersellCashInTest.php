@@ -318,7 +318,11 @@ class VersellCashInTest extends TestCase
             'api.pix.basspago.com.br/webhookcobr' => Http::response(['webhookUrl' => 'https://pay.exemplo.com/webhooks/gateways/versell/pix-automatico'], 200),
         ]);
 
-        $result = app(VersellWebhookBootstrapService::class)->bootstrap($this->sampleCredentials());
+        // P0.2/P0.5: secret pré-configurado ⇒ bootstrap OK sem warning e envia X-Webhook-Secret (fail-closed).
+        $credentials = $this->sampleCredentials();
+        $credentials['webhook_secret'] = 'versell-syn-webhook-secret-only';
+
+        $result = app(VersellWebhookBootstrapService::class)->bootstrap($credentials);
 
         $this->assertTrue($result['ok']);
         $this->assertNull($result['warning']);
@@ -328,7 +332,51 @@ class VersellCashInTest extends TestCase
                 && str_contains($request->url(), '/webhook/')
                 && ($request['webhookUrl'] ?? null) === 'https://pay.exemplo.com/webhooks/gateways/versell';
         });
-        Http::assertSent(fn ($request) => $request->method() === 'POST' && str_contains($request->url(), '/webhooks/transfer'));
+        Http::assertSent(function ($request) {
+            if ($request->method() !== 'POST' || ! str_contains($request->url(), '/webhooks/transfer')) {
+                return false;
+            }
+            $headers = $request['headers'] ?? [];
+
+            return ($headers['X-Webhook-Secret'] ?? null) === 'versell-syn-webhook-secret-only';
+        });
         Http::assertSent(fn ($request) => $request->method() === 'POST' && str_contains($request->url(), '/webhooks/cashout'));
+    }
+
+    public function test_webhook_bootstrap_warns_when_secret_is_generated_without_leaking_value(): void
+    {
+        config([
+            'app.url' => 'https://pay.exemplo.com',
+            'getfy.webhook_public_url' => 'https://pay.exemplo.com',
+        ]);
+
+        Http::fake([
+            'api.pix.basspago.com.br/oauth/token' => Http::response([
+                'access_token' => 'token-in',
+                'expires_in' => 300,
+            ], 200),
+            'api.pix.basspago.com.br/webhook/*' => Http::response([
+                'webhookUrl' => 'https://pay.exemplo.com/webhooks/gateways/versell',
+            ], 200),
+            'pagamentos.basspago.com.br/api/v2/oauth/token' => Http::response([
+                'access_token' => 'token-out',
+                'expires_in' => 3600,
+            ], 200),
+            'pagamentos.basspago.com.br/api/v2/webhooks/*' => Http::response(['id' => 'wh-1'], 201),
+            'api.pix.basspago.com.br/webhookrec' => Http::response(['webhookUrl' => 'https://pay.exemplo.com/webhooks/gateways/versell/pix-automatico'], 200),
+            'api.pix.basspago.com.br/webhookcobr' => Http::response(['webhookUrl' => 'https://pay.exemplo.com/webhooks/gateways/versell/pix-automatico'], 200),
+        ]);
+
+        $result = app(VersellWebhookBootstrapService::class)->bootstrap($this->sampleCredentials());
+
+        $this->assertTrue($result['ok']);
+        $this->assertIsString($result['warning']);
+        $this->assertStringContainsString('webhook_secret', (string) $result['warning']);
+        $this->assertStringContainsString('X-Webhook-Secret', (string) $result['warning']);
+        $this->assertArrayHasKey('credentials', $result);
+        $generated = (string) ($result['credentials']['webhook_secret'] ?? '');
+        $this->assertNotSame('', $generated);
+        // Warning operacional não deve ecoar o segredo gerado.
+        $this->assertStringNotContainsString($generated, (string) $result['warning']);
     }
 }

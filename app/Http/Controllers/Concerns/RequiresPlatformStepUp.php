@@ -17,7 +17,7 @@ trait RequiresPlatformStepUp
         bool $requireManualPin = false,
         ?string $redirectRoute = null
     ): void {
-        $user = $request->user();
+        $user = $request->user()?->fresh();
         if ($user === null || ! $user->canAccessPlatformPanel()) {
             abort(403);
         }
@@ -41,7 +41,7 @@ trait RequiresPlatformStepUp
         string $missingBarrierMessage = 'Cadastre o 2FA em Meu perfil ou o PIN de operação em Financeiro > Saques para autorizar esta ação.',
         ?string $redirectRoute = null
     ): void {
-        $user = $request->user();
+        $user = $request->user()?->fresh();
         if ($user === null || ! $user->canAccessPlatformPanel()) {
             abort(403);
         }

@@ -5,6 +5,8 @@ namespace App\Jobs;
 use App\Models\Order;
 use App\Services\CajuPay\CajuPayPixRefundConfirmationService;
 use App\Services\SellerActivityLogService;
+use App\Support\Rls\AppliesRlsJobCleanup;
+use App\Support\Rls\RunsUnderRls;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -14,7 +16,8 @@ use Illuminate\Support\Facades\Log;
 
 class PollCajuPayPixRefundJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use AppliesRlsJobCleanup;
+    use Dispatchable, InteractsWithQueue, Queueable, RunsUnderRls, SerializesModels;
 
     public int $tries = 24;
 
@@ -26,6 +29,13 @@ class PollCajuPayPixRefundJob implements ShouldQueue
     ) {}
 
     public function handle(CajuPayPixRefundConfirmationService $confirmation): void
+    {
+        $this->runUnderOrderRls($this->orderId, function () use ($confirmation) {
+            $this->handleWithinRls($confirmation);
+        });
+    }
+
+    private function handleWithinRls(CajuPayPixRefundConfirmationService $confirmation): void
     {
         $order = Order::query()->find($this->orderId);
         if ($order === null || $order->status === 'refunded') {
@@ -47,7 +57,6 @@ class PollCajuPayPixRefundJob implements ShouldQueue
                 'order_id' => $order->id,
                 'message' => $e->getMessage(),
             ]);
-
             if ($this->attempt >= 24) {
                 $this->logUnconfirmed(
                     $order,

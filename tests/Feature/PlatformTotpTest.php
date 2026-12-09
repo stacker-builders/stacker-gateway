@@ -169,10 +169,10 @@ class PlatformTotpTest extends TestCase
             'manual_approval_pin' => '9999',
         ]);
         $withPin->assertRedirect(route('plataforma.saques.index'));
-        $this->assertNotSame('PIN de confirmação inválido.', $withPin->session('error'));
+        $this->assertNotSame('PIN de confirmação inválido.', $withPin->getSession()->get('error'));
         $this->assertNotSame(
             'Cadastre o 2FA em Meu perfil ou o PIN de operação em Financeiro > Saques para autorizar pagamentos.',
-            $withPin->session('error')
+            $withPin->getSession()->get('error')
         );
     }
 
@@ -209,9 +209,9 @@ class PlatformTotpTest extends TestCase
             'totp_code' => $freshCode,
         ]);
         $response->assertRedirect(route('plataforma.saques.index'));
-        $this->assertNotSame('PIN de confirmação inválido.', $response->session('error'));
-        $this->assertNotSame('Informe o código 2FA para continuar.', $response->session('error'));
-        $this->assertNotSame('Código 2FA inválido ou expirado.', $response->session('error'));
+        $this->assertNotSame('PIN de confirmação inválido.', $response->getSession()->get('error'));
+        $this->assertNotSame('Informe o código 2FA para continuar.', $response->getSession()->get('error'));
+        $this->assertNotSame('Código 2FA inválido ou expirado.', $response->getSession()->get('error'));
     }
 
     public function test_reject_withdrawal_does_not_require_pin_when_totp_disabled(): void

@@ -35,7 +35,10 @@ class PurchasePixelAckTest extends TestCase
             'amount' => 10,
             'email' => 'buyer@test.com',
             'payment_method' => 'pix',
-            'metadata' => [],
+            'metadata' => [
+                // P0.4: sessão unbound só autoriza pedido criado com o mesmo CST.
+                'checkout_session_token' => $sessionToken,
+            ],
         ]);
 
         $this->postJson('/checkout/pixel/purchase-ack', [

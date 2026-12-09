@@ -7,11 +7,15 @@ use App\Models\CheckoutSession;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
+use App\Support\Rls\AffiliateActorContext;
+use App\Support\Rls\RlsContext;
 use App\Support\SaleOrigin;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class AffiliateCommissionQuery
 {
@@ -19,6 +23,20 @@ class AffiliateCommissionQuery
 
     public static function baseQuery(int $affiliateUserId): Builder
     {
+        $affiliateUserId = (int) $affiliateUserId;
+        $actorId = (int) (Auth::id() ?? 0);
+
+        // P3.5: sob RLS, DEFINER fail-closed exige actor == parâmetro (== Auth::id() na app).
+        if (RlsContext::enabled() && DB::getDriverName() === 'pgsql' && $affiliateUserId > 0) {
+            if ($actorId <= 0 || $actorId !== $affiliateUserId) {
+                return AffiliateCommission::query()->whereRaw('1 = 0');
+            }
+            AffiliateActorContext::apply($actorId);
+
+            return AffiliateCommission::query()
+                ->from(DB::raw('rls_lab.affiliate_commissions_for_user('.(int) $affiliateUserId.') as affiliate_commissions'));
+        }
+
         return AffiliateCommission::query()
             ->forAffiliate($affiliateUserId)
             ->with([

@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\TeamAuditLog;
 use App\Services\MemberAreaResolver;
 use App\Services\SellerActivityLogService;
+use App\Services\Auth\CredentialSessionRevoker;
 use App\Services\Platform\PlatformTotpService;
 use App\Support\CustomerImpersonation;
 use App\Support\DockerSetupState;
@@ -130,6 +131,9 @@ class LoginController extends Controller
             }
 
             $request->session()->regenerate();
+            if ($user instanceof User) {
+                CredentialSessionRevoker::stampSession($request, $user);
+            }
             if ($user && $user->tenant_id && $user->canAccessSellerPanel()) {
                 TeamAuditLog::create([
                     'tenant_id' => $user->tenant_id,

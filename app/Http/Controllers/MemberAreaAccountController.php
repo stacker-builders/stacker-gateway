@@ -55,7 +55,7 @@ class MemberAreaAccountController extends Controller
 
     public function updatePassword(Request $request)
     {
-        $user = $request->user();
+        $user = $request->user()?->fresh();
         if (! $user) {
             abort(403);
         }
@@ -83,10 +83,17 @@ class MemberAreaAccountController extends Controller
         $user->password = Hash::make($validated['password']);
         $user->save();
 
+        \App\Services\Auth\CredentialSessionRevoker::afterPasswordChange(
+            $user->fresh(),
+            $request,
+            $validated['password'],
+            true
+        );
+
         if ($request->expectsJson()) {
-            return response()->json(['success' => true, 'message' => 'Senha alterada.']);
+            return response()->json(['success' => true, 'message' => 'Senha alterada. Outras sessões foram encerradas.']);
         }
 
-        return redirect()->back()->with('success', 'Senha alterada.');
+        return redirect()->back()->with('success', 'Senha alterada. Outras sessões foram encerradas.');
     }
 }

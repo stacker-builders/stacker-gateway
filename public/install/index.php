@@ -11,6 +11,12 @@ $basePath = realpath(__DIR__ . '/../..') ?: dirname(__DIR__, 2);
 
 /** Verifica se está instalado via .env (APP_INSTALLED=true). Sem .env = não instalado. */
 $isAppInstalled = static function (string $base): bool {
+    if (is_file($base . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'Support' . DIRECTORY_SEPARATOR . 'InstallerGuard.php')) {
+        require_once $base . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'Support' . DIRECTORY_SEPARATOR . 'InstallerGuard.php';
+        if (class_exists(\App\Support\InstallerGuard::class)) {
+            return \App\Support\InstallerGuard::isAppInstalled($base);
+        }
+    }
     $envPath = $base . DIRECTORY_SEPARATOR . '.env';
     if (!is_file($envPath)) {
         return false;
@@ -25,6 +31,33 @@ if ($isAppInstalled($basePath)) {
     exit(302);
 }
 
+// P0.6: emite cookie HttpOnly do instalador (Path=/install). Token não entra no bundle JS.
+$installerToken = '';
+if (is_file($basePath . DIRECTORY_SEPARATOR . '.install-token')) {
+    $installerToken = trim((string) file_get_contents($basePath . DIRECTORY_SEPARATOR . '.install-token'));
+}
+if ($installerToken === '') {
+    $fromEnv = getenv('INSTALLER_TOKEN');
+    if (is_string($fromEnv) && trim($fromEnv) !== '') {
+        $installerToken = trim($fromEnv);
+    }
+}
+if ($installerToken === '') {
+    $installerToken = bin2hex(random_bytes(32));
+    @file_put_contents($basePath . DIRECTORY_SEPARATOR . '.install-token', $installerToken . "\n", LOCK_EX);
+}
+$secureCookie = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on')
+    || (($_SERVER['SERVER_PORT'] ?? null) === '443');
+if (! headers_sent()) {
+    setcookie('getfy_installer_token', $installerToken, [
+        'expires' => time() + 86400,
+        'path' => '/install',
+        'secure' => $secureCookie,
+        'httponly' => true,
+        'samesite' => 'Strict',
+    ]);
+}
+
 $step = max(1, min(4, (int) ($_GET['step'] ?? $_POST['step'] ?? 1)));
 $logoUrl = '/images/logo.png';
 
@@ -36,12 +69,12 @@ $logoUrl = '/images/logo.png';
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <?php
     $reqPath = parse_url($_SERVER['REQUEST_URI'] ?? '/install', PHP_URL_PATH) ?: '/install';
-    $basePath = rtrim($reqPath, '/');
-    if (!str_ends_with($basePath, '/install')) {
-        $basePath = '/install';
+    $htmlBasePath = rtrim($reqPath, '/');
+    if (!str_ends_with($htmlBasePath, '/install')) {
+        $htmlBasePath = '/install';
     }
-    $basePath = rtrim($basePath, '/') . '/';
-    $baseUrl = 'http' . (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 's' : '') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . $basePath;
+    $htmlBasePath = rtrim($htmlBasePath, '/') . '/';
+    $baseUrl = 'http' . (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 's' : '') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . $htmlBasePath;
     ?>
     <base href="<?= htmlspecialchars($baseUrl) ?>">
     <title>Instalar Getfy</title>

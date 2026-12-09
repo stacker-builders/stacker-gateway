@@ -11,13 +11,19 @@ if (empty($db['db_database']) && empty($db['db_host'])) {
     header('Location: ?step=2');
     exit;
 }
+$db_connection = htmlspecialchars($db['db_connection'] ?? 'pgsql');
+if (! in_array($db_connection, ['pgsql', 'mysql'], true)) {
+    $db_connection = 'pgsql';
+}
 $db_host = htmlspecialchars($db['host'] ?? $db['db_host'] ?? '127.0.0.1');
-$db_port = htmlspecialchars((string)($db['port'] ?? $db['db_port'] ?? '3306'));
+$defaultPort = $db_connection === 'pgsql' ? '5432' : '3306';
+$db_port = htmlspecialchars((string)($db['port'] ?? $db['db_port'] ?? $defaultPort));
 $db_database = htmlspecialchars($db['database'] ?? $db['db_database'] ?? '');
 $db_username = htmlspecialchars($db['username'] ?? $db['db_username'] ?? '');
 $db_password = $db['password'] ?? $db['db_password'] ?? '';
 ?>
 <form id="form-app" class="space-y-4">
+    <input type="hidden" name="db_connection" value="<?= $db_connection ?>">
     <input type="hidden" name="db_host" value="<?= $db_host ?>">
     <input type="hidden" name="db_port" value="<?= $db_port ?>">
     <input type="hidden" name="db_database" value="<?= $db_database ?>">

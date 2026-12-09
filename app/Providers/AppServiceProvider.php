@@ -6,6 +6,7 @@ use App\Events\BoletoGenerated;
 use App\Services\OutboundEmailRecorder;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\Events\MessageSent;
+use App\Events\OrderCancelled;
 use App\Events\OrderCompleted;
 use App\Events\OrderPending;
 use App\Events\OrderRefunded;
@@ -24,6 +25,7 @@ use App\Listeners\HandleTelegramAccessOnSubscriptionCancelled;
 use App\Listeners\RevokeTelegramAccessOnOrderRefunded;
 use App\Listeners\RevokeTelegramAccessOnOrderRejected;
 use App\Listeners\IncrementCouponUsageOnOrderCompleted;
+use App\Listeners\ReleaseCouponReservationOnOrderTerminal;
 use App\Listeners\MetaConversionsEventSubscriber;
 use App\Listeners\NotifyCoproducersOnOrderCompleted;
 use App\Listeners\RecordAffiliateCommissionOnOrderCompleted;
@@ -49,6 +51,7 @@ use App\Policies\RefundRequestPolicy;
 use App\Support\DockerInternalDatabaseConfig;
 use App\Support\DockerSetupState;
 use App\Support\PublicAppUrl;
+use App\Support\Rls\RlsContext;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -85,6 +88,14 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Product::class, ProductPolicy::class);
         Gate::policy(RefundRequest::class, RefundRequestPolicy::class);
 
+        // P3.3 — limpeza de GUCs RLS após jobs (sucesso ou falha), workers persistentes.
+        Queue::after(function () {
+            RlsContext::clearSession();
+        });
+        Queue::exceptionOccurred(function () {
+            RlsContext::clearSession();
+        });
+
         $this->ensureRuntimeDirectories();
         DockerInternalDatabaseConfig::normalize();
         $this->fallbackRedisToDatabase();
@@ -99,10 +110,28 @@ class AppServiceProvider extends ServiceProvider
             \Illuminate\Support\Facades\Vite::useHotFile(storage_path('framework/vite.hot'));
         }
 
+        // P2.2 / R2-19: tetos por IP+e-mail, IP (spray) e e-mail/hora (credential stuffing distribuído).
+        // IP = Request::ip() após TrustProxies (TRUSTED_PROXIES / CF / Traefik). Sem proxy confiável, XFF não é honrado.
         RateLimiter::for('login', function (Request $request) {
+            $limitsCfg = config('getfy.auth_security.rate_limits', []);
+            $perIpEmail = max(1, (int) ($limitsCfg['login_per_minute_ip_email'] ?? 5));
+            $perIp = max(1, (int) ($limitsCfg['login_per_minute_ip'] ?? 20));
+            $perEmailHour = max(1, (int) ($limitsCfg['login_per_hour_email'] ?? 30));
+            $ip = (string) $request->ip();
             $email = strtolower(trim((string) $request->input('email', '')));
 
-            return Limit::perMinute(10)->by($request->ip().'|'.$email);
+            $limits = [
+                Limit::perMinute($perIp)->by('login:ip:'.$ip),
+            ];
+            if ($email !== '') {
+                $limits[] = Limit::perMinute($perIpEmail)->by('login:ip-email:'.$ip.'|'.$email);
+                $limits[] = Limit::perHour($perEmailHour)->by('login:email:'.$email);
+            } else {
+                // 2FA / fluxos sem e-mail no body: reforça teto por IP.
+                $limits[] = Limit::perMinute($perIpEmail)->by('login:ip-body:'.$ip);
+            }
+
+            return $limits;
         });
 
         RateLimiter::for('platform-pin-reset', function (Request $request) {
@@ -131,8 +160,14 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        // P1.4 / R2-18: teto por IP (não por e-mail) — evita bypass por variantes; Turnstile é camada aparte.
         RateLimiter::for('registration-validate', function (Request $request) {
-            return Limit::perMinute(15)->by('registration-validate:'.$request->ip());
+            $ip = $request->ip();
+
+            return [
+                Limit::perMinute(8)->by('registration-validate:burst:'.$ip),
+                Limit::perHour(40)->by('registration-validate:hour:'.$ip),
+            ];
         });
 
         RateLimiter::for('password-reset', function (Request $request) {
@@ -264,6 +299,63 @@ class AppServiceProvider extends ServiceProvider
                 ->by($request->ip());
         });
 
+        RateLimiter::for('checkout-thank-you', function (Request $request) {
+            return Limit::perMinute(30)->by('checkout-thank-you:'.$request->ip());
+        });
+
+        // P2.2 / R2-31: pixel público (ack/events). Autorização continua em CheckoutPixelAccess.
+        RateLimiter::for('checkout-pixel', function (Request $request) {
+            $pixelLimits = config('getfy.checkout_security.rate_limits', []);
+            $perIp = max(1, (int) ($pixelLimits['pixel_per_minute_ip'] ?? 30));
+            $perSession = max(1, (int) ($pixelLimits['pixel_per_minute_session'] ?? 60));
+            $ip = (string) $request->ip();
+            $token = trim((string) (
+                $request->input('checkout_session_token')
+                ?? $request->input('session_token')
+                ?? ''
+            ));
+
+            $limits = [
+                Limit::perMinute($perIp)->by('checkout-pixel:ip:'.$ip),
+            ];
+            if ($token !== '' && strlen($token) >= 16) {
+                $limits[] = Limit::perMinute($perSession)->by('checkout-pixel:cst:'.hash('sha256', $token));
+            }
+
+            return $limits;
+        });
+
+        // P2.3 / R2-16: upload KYC autenticado — tetos por subject (tenant) + IP; não substitui auth/MIME.
+        RateLimiter::for('kyc-upload', function (Request $request) {
+            $limitsCfg = config('getfy.kyc_security.rate_limits', []);
+            $perUserMin = max(1, (int) ($limitsCfg['upload_per_minute_user'] ?? 6));
+            $perUserHour = max(1, (int) ($limitsCfg['upload_per_hour_user'] ?? 15));
+            $perUserDay = max(1, (int) ($limitsCfg['upload_per_day_user'] ?? 40));
+            $perIp = max(1, (int) ($limitsCfg['upload_per_minute_ip'] ?? 12));
+            $ip = (string) $request->ip();
+
+            $user = $request->user();
+            $subjectId = null;
+            if ($user !== null && method_exists($user, 'kycSubjectUser')) {
+                try {
+                    $subjectId = $user->kycSubjectUser()->id;
+                } catch (\Throwable) {
+                    $subjectId = $user->id;
+                }
+            } elseif ($user !== null) {
+                $subjectId = $user->id;
+            }
+
+            $identity = $subjectId !== null ? 'user:'.$subjectId : 'ip:'.$ip;
+
+            return [
+                Limit::perMinute($perIp)->by('kyc-upload:ip:'.$ip),
+                Limit::perMinute($perUserMin)->by('kyc-upload:min:'.$identity),
+                Limit::perHour($perUserHour)->by('kyc-upload:hour:'.$identity),
+                Limit::perDay($perUserDay)->by('kyc-upload:day:'.$identity),
+            ];
+        });
+
         Queue::after(function (): void {
             Cache::put('queue_heartbeat', now()->toIso8601String(), now()->addMinutes(5));
         });
@@ -287,6 +379,8 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(OrderCompleted::class, GrantTelegramAccessOnOrderCompleted::class);
         Event::listen(OrderCompleted::class, SendAccessEmailOnOrderCompleted::class);
         Event::listen(OrderCompleted::class, SendPlatformGa4PurchaseOnOrderCompleted::class);
+        Event::listen(OrderCancelled::class, [ReleaseCouponReservationOnOrderTerminal::class, 'handleCancelled']);
+        Event::listen(OrderRejected::class, [ReleaseCouponReservationOnOrderTerminal::class, 'handleRejected']);
         Event::listen(OrderRejected::class, RevokeProductAccessOnOrderRejected::class);
         Event::listen(OrderRejected::class, RevokeTelegramAccessOnOrderRejected::class);
         Event::listen(OrderRefunded::class, RevokeTelegramAccessOnOrderRefunded::class);

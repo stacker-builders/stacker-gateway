@@ -36,12 +36,6 @@ class EnsureInstalled
 
     private function isInstalled(): bool
     {
-        $envPath = base_path('.env');
-        if (! is_file($envPath)) {
-            return false;
-        }
-        $content = file_get_contents($envPath);
-
-        return (bool) preg_match('/^\s*APP_INSTALLED\s*=\s*["\']?true["\']?\s*(?:#|$)/mi', $content);
+        return \App\Support\InstallerGuard::isAppInstalled();
     }
 }

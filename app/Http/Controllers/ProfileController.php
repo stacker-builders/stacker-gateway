@@ -56,6 +56,7 @@ class ProfileController extends Controller
                 : [],
             'kyc_requirements' => \App\Support\KycRequirementSettings::forSellerForm(),
             'totp_enabled' => PlatformTotpService::isEnabledFor($user),
+            'totp_pending' => PlatformTotpService::hasPendingEnrollment($user),
             'push_preferences' => \App\Support\UserPushPreferences::forUserId((int) $user->id),
         ]);
     }
@@ -202,7 +203,7 @@ class ProfileController extends Controller
 
     public function updatePassword(Request $request): RedirectResponse
     {
-        $user = $request->user();
+        $user = $request->user()?->fresh();
         if (! $user) {
             abort(403);
         }
@@ -224,9 +225,16 @@ class ProfileController extends Controller
         $user->password = Hash::make($validated['password']);
         $user->save();
 
+        \App\Services\Auth\CredentialSessionRevoker::afterPasswordChange(
+            $user->fresh(),
+            $request,
+            $validated['password'],
+            true
+        );
+
         $this->logSellerActivity(SellerActivityLogService::PROFILE_PASSWORD_UPDATED, $user);
 
-        return redirect()->route('profile.index')->with('success', 'Senha alterada.');
+        return redirect()->route('profile.index')->with('success', 'Senha alterada. Outras sessões foram encerradas.');
     }
 
     /**

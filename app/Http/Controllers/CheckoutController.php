@@ -15,6 +15,7 @@ use App\Models\GatewayCredential;
 use App\Support\AffiliateOrderMetadata;
 use App\Support\CheckoutDisplayCurrency;
 use App\Support\GatewayPaymentCredentials;
+use App\Support\Rls\RlsContext;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -79,6 +80,17 @@ class CheckoutController extends Controller
 
     private function rollbackFailedOrder(Order $order, \Throwable $originalError): void
     {
+        // P0.6: liberar reserva de cupom antes de apagar (evita reserved_count órfão).
+        try {
+            app(\App\Services\CouponCheckoutService::class)->releaseReservationFromOrder($order, persistMetadata: false);
+        } catch (\Throwable $releaseError) {
+            Log::warning('Checkout: failed to release coupon reservation after payment failure', [
+                'order_id' => $order->id,
+                'release_error' => $releaseError->getMessage(),
+                'original_error' => $originalError->getMessage(),
+            ]);
+        }
+
         try {
             $order->delete();
 
@@ -404,7 +416,8 @@ class CheckoutController extends Controller
             ];
         })->values()->all();
 
-        $affiliateRef = (string) $request->query('ref', '');
+        // R2-15: não ecoar ?ref= arbitrário — só enrollment aprovado do produto.
+        $affiliateRef = AffiliateOrderMetadata::sanitizePublicRef($product, (string) $request->query('ref', ''));
         $conversionPixels = AffiliateConversionPixels::forProductAndRef($product, $affiliateRef);
         $payload['conversion_pixels'] = AffiliateConversionPixels::forBrowser($conversionPixels);
 
@@ -583,9 +596,10 @@ class CheckoutController extends Controller
         if (! $session) {
             return response()->json(['message' => 'Sessão de checkout inválida.'], 403);
         }
-        if ($session->order_id !== null && (int) $session->order_id !== (int) $order->id) {
+        if (! \App\Support\CheckoutPixelAccess::sessionOwnsOrder($session, $order)) {
             return response()->json(['message' => 'Pedido não pertence à sessão.'], 403);
         }
+        \App\Support\CheckoutPixelAccess::bindSessionToOrderIfOwned($session, $order);
 
         $meta = is_array($order->metadata) ? $order->metadata : [];
         $meta['browser_purchase_ack_at'] = now()->toIso8601String();
@@ -1030,38 +1044,55 @@ class CheckoutController extends Controller
         }
 
         $createOrderAndItems = function (array $payload) use ($product, $amount, $productOfferId, $subscriptionPlanId, $selectedBumps) {
-            $order = Order::create($payload);
-            if (\Illuminate\Support\Facades\Schema::hasColumn('orders', 'metrics_session_key')) {
-                $ms = is_array($payload['metadata'] ?? null) ? ($payload['metadata']['metrics_session_key'] ?? null) : null;
-                $ms = $this->resolveValidMetricsSessionKey($ms);
-                if ($ms !== null) {
-                    $order->forceFill(['metrics_session_key' => $ms])->save();
+            $create = function () use ($payload, $product, $amount, $productOfferId, $subscriptionPlanId, $selectedBumps) {
+                $order = Order::create($payload);
+                if (! empty($payload['coupon_code'])
+                    && ! app(CouponCheckoutService::class)->reserveForOrder($order->fresh())) {
+                    $order->delete();
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'coupon_code' => ['Este cupom esgotou o limite de usos. Tente outro cupom.'],
+                    ]);
                 }
-            }
-            OrderItem::create([
-                'order_id' => $order->id,
-                'product_id' => $product->id,
-                'product_offer_id' => $productOfferId,
-                'subscription_plan_id' => $subscriptionPlanId,
-                'amount' => $amount,
-                'position' => 0,
-            ]);
-            $pos = 1;
-            foreach ($selectedBumps as $bump) {
+                if (\Illuminate\Support\Facades\Schema::hasColumn('orders', 'metrics_session_key')) {
+                    $ms = is_array($payload['metadata'] ?? null) ? ($payload['metadata']['metrics_session_key'] ?? null) : null;
+                    $ms = $this->resolveValidMetricsSessionKey($ms);
+                    if ($ms !== null) {
+                        $order->forceFill(['metrics_session_key' => $ms])->save();
+                    }
+                }
                 OrderItem::create([
                     'order_id' => $order->id,
-                    'product_id' => $bump->target_product_id,
-                    'product_offer_id' => $bump->target_product_offer_id,
-                    'subscription_plan_id' => null,
-                    'amount' => $bump->getEffectiveAmountBrl(),
-                    'position' => $pos++,
-                    'source' => OrderItem::SOURCE_ORDER_BUMP,
+                    'product_id' => $product->id,
+                    'product_offer_id' => $productOfferId,
+                    'subscription_plan_id' => $subscriptionPlanId,
+                    'amount' => $amount,
+                    'position' => 0,
                 ]);
+                $pos = 1;
+                foreach ($selectedBumps as $bump) {
+                    OrderItem::create([
+                        'order_id' => $order->id,
+                        'product_id' => $bump->target_product_id,
+                        'product_offer_id' => $bump->target_product_offer_id,
+                        'subscription_plan_id' => null,
+                        'amount' => $bump->getEffectiveAmountBrl(),
+                        'position' => $pos++,
+                        'source' => OrderItem::SOURCE_ORDER_BUMP,
+                    ]);
+                }
+
+                app(\App\Services\ProductBundleService::class)->snapshotIncludedProducts($order);
+
+                return $order;
+            };
+
+            // P3.3: SET LOCAL apenas na unidade de criação (não a request HTTP inteira).
+            $tenantId = (int) ($payload['tenant_id'] ?? 0);
+            if (RlsContext::enabled() && $tenantId > 0) {
+                return RlsContext::runAsTenant($tenantId, $create);
             }
 
-            app(\App\Services\ProductBundleService::class)->snapshotIncludedProducts($order);
-
-            return $order;
+            return $create();
         };
 
         $grantAccessForOrder = function (Order $order) {
@@ -2179,14 +2210,14 @@ class CheckoutController extends Controller
     private function postPurchaseRedirectUrl(Order $order, ?Product $product = null, ?ProductOffer $offer = null, ?SubscriptionPlan $plan = null): string
     {
         if ($order->api_application_id) {
-            return route('api-checkout.thank-you', ['order_id' => $order->id]);
+            return \App\Support\CheckoutThankYouAccess::apiUrl($order);
         }
 
         $product = $product ?? $order->product;
         if (! $product) {
             $next = ($order->user_id && User::find($order->user_id)) ? 'member-area' : 'login';
 
-            return route('checkout.thank-you', ['order_id' => $order->id, 'next' => $next]);
+            return \App\Support\CheckoutThankYouAccess::webUrl($order, ['next' => $next]);
         }
         if ($offer === null && $order->product_offer_id) {
             $offer = $order->productOffer;
@@ -2217,7 +2248,7 @@ class CheckoutController extends Controller
 
         $next = ($order->user_id && User::find($order->user_id)) ? 'member-area' : 'login';
 
-        return route('checkout.thank-you', ['order_id' => $order->id, 'next' => $next]);
+        return \App\Support\CheckoutThankYouAccess::webUrl($order, ['next' => $next]);
     }
 
     private function redirectAfterPurchase(Order $order): RedirectResponse
@@ -3185,7 +3216,7 @@ class CheckoutController extends Controller
         $plan = $plan ?? ($order->subscription_plan_id ? SubscriptionPlan::find($order->subscription_plan_id) : null);
         $redirectUrl = $product
             ? $this->paypalRedirectUrlForOrder($order, $product, $offer, $plan, true)
-            : route('checkout.thank-you', ['order_id' => $order->id, 'next' => 'login']);
+            : \App\Support\CheckoutThankYouAccess::webUrl($order, ['next' => 'login']);
 
         return [
             'success' => true,
@@ -3207,7 +3238,7 @@ class CheckoutController extends Controller
         if (! $approved) {
             $next = ($order->user_id && User::find($order->user_id)) ? 'member-area' : 'login';
 
-            return route('checkout.thank-you', ['order_id' => $order->id, 'next' => $next]);
+            return \App\Support\CheckoutThankYouAccess::webUrl($order, ['next' => $next]);
         }
 
         return $this->postPurchaseRedirectUrl($order, $product, $offer, $plan);
@@ -3490,6 +3521,13 @@ class CheckoutController extends Controller
         }
 
         $order = Order::create($orderPayload);
+        if (! empty($orderPayload['coupon_code'])
+            && ! app(CouponCheckoutService::class)->reserveForOrder($order->fresh())) {
+            $order->delete();
+            throw ValidationException::withMessages([
+                'coupon_code' => ['Este cupom esgotou o limite de usos. Tente outro cupom.'],
+            ]);
+        }
 
         OrderItem::create([
             'order_id' => $order->id,
@@ -4012,7 +4050,7 @@ class CheckoutController extends Controller
 
         $fromRequest = $this->utmPayloadFromValidated($validated);
         $session = $token !== '' ? CheckoutSession::where('session_token', $token)->first() : null;
-        $affiliateRef = isset($validated['affiliate_ref']) ? (string) $validated['affiliate_ref'] : null;
+        $affiliateRefRaw = isset($validated['affiliate_ref']) ? (string) $validated['affiliate_ref'] : null;
 
         if ($session !== null) {
             $merged = $this->mergeSessionUtms($session, $fromRequest);
@@ -4022,20 +4060,26 @@ class CheckoutController extends Controller
                 }
             }
 
+            if ($product === null && ! empty($session->product_id)) {
+                $product = Product::query()->find($session->product_id);
+            }
+        }
+
+        $affiliateRef = $product instanceof Product
+            ? AffiliateOrderMetadata::sanitizePublicRef($product, $affiliateRefRaw)
+            : '';
+
+        if ($session !== null) {
             // Se o ref veio no pay (ex.: sessionStorage) mas a sessão foi recriada sem ?ref=,
             // grava na sessão para não perder atribuição em reprocessamentos.
-            $refTrim = is_string($affiliateRef) ? trim($affiliateRef) : '';
-            if ($refTrim !== '' && Schema::hasColumn('checkout_sessions', 'affiliate_ref')) {
+            if ($affiliateRef !== '' && Schema::hasColumn('checkout_sessions', 'affiliate_ref')) {
                 $existingRef = trim((string) ($session->affiliate_ref ?? ''));
                 if ($existingRef === '') {
-                    $session->affiliate_ref = $refTrim;
+                    $session->affiliate_ref = $affiliateRef;
                     $session->save();
                 }
             }
 
-            if ($product === null && ! empty($session->product_id)) {
-                $product = Product::query()->find($session->product_id);
-            }
             if ($product instanceof Product) {
                 $orderMetadata = AffiliateOrderMetadata::merge($orderMetadata, $product, $affiliateRef, $session);
             }

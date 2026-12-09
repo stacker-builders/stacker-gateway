@@ -7,6 +7,8 @@ use App\Models\UtmifyIntegration;
 use App\Models\UtmifyOrderDispatch;
 use App\Services\SellerIntegrationVisibility;
 use App\Services\UtmifyService;
+use App\Support\Rls\AppliesRlsJobCleanup;
+use App\Support\Rls\RunsUnderRls;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -16,7 +18,8 @@ use Illuminate\Support\Facades\Log;
 
 class UtmifySendOrderJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use AppliesRlsJobCleanup;
+    use Dispatchable, InteractsWithQueue, Queueable, RunsUnderRls, SerializesModels;
 
     public int $tries;
 
@@ -45,6 +48,13 @@ class UtmifySendOrderJob implements ShouldQueue
     }
 
     public function handle(UtmifyService $utmifyService): void
+    {
+        $this->runUnderOrderRls($this->orderId, function () use ($utmifyService) {
+            $this->handleWithinOrderContext($utmifyService);
+        });
+    }
+
+    private function handleWithinOrderContext(UtmifyService $utmifyService): void
     {
         $integration = UtmifyIntegration::with('products:id')
             ->find($this->utmifyIntegrationId);

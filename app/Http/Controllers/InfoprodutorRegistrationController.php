@@ -6,6 +6,7 @@ use App\Events\SellerRegistered;
 use App\Models\ProductCoproducer;
 use App\Models\TenantWallet;
 use App\Models\User;
+use App\Services\Auth\CredentialSessionRevoker;
 use App\Services\Checkout\TurnstileVerifier;
 use App\Services\LegalDocumentsService;
 use App\Services\PlatformEmailNotifications;
@@ -116,6 +117,10 @@ class InfoprodutorRegistrationController extends Controller
         ]);
 
         $email = NormalizedEmail::normalize($validated['email']);
+        $unavailable = [
+            'available' => false,
+            'message' => 'Este e-mail não está disponível.',
+        ];
 
         if (NormalizedEmail::isReservedForRegistration($email)) {
             PlatformAuditService::log('security.registration_blocked_reserved_email', [
@@ -123,16 +128,17 @@ class InfoprodutorRegistrationController extends Controller
                 'context' => 'validate_email',
             ], $request);
 
-            return response()->json([
-                'available' => false,
-                'message' => 'Este e-mail não pode ser usado para cadastro.',
-            ]);
+            return response()->json($unavailable);
         }
 
         $ignoreId = Auth::check() ? Auth::id() : null;
+        if (NormalizedEmail::isTaken($email, is_int($ignoreId) ? $ignoreId : null)) {
+            return response()->json($unavailable);
+        }
 
         return response()->json([
-            'available' => ! NormalizedEmail::isTaken($email, is_int($ignoreId) ? $ignoreId : null),
+            'available' => true,
+            'message' => null,
         ]);
     }
 
@@ -149,6 +155,16 @@ class InfoprodutorRegistrationController extends Controller
         ]);
 
         $docDigits = BrazilianDocuments::digits($validated['document']);
+        $unavailableDoc = [
+            'available' => false,
+            'field' => 'document',
+            'message' => 'Documento não disponível.',
+        ];
+        $unavailableRep = [
+            'available' => false,
+            'field' => 'legal_representative_cpf',
+            'message' => 'Documento não disponível.',
+        ];
 
         if ($validated['person_type'] === 'pf') {
             if (! BrazilianDocuments::isValidCpf($docDigits)) {
@@ -157,26 +173,18 @@ class InfoprodutorRegistrationController extends Controller
                     'message' => 'CPF inválido.',
                 ], 422);
             }
-            if ($blocked = BlockedDocuments::messageFor($docDigits)) {
-                return response()->json([
-                    'available' => false,
-                    'field' => 'document',
-                    'message' => $blocked,
-                ]);
+            if (BlockedDocuments::messageFor($docDigits)) {
+                return response()->json($unavailableDoc);
             }
             $docQ = User::query()->where('document', $docDigits);
             if (Auth::check()) {
                 $docQ->where('id', '!=', Auth::id());
             }
             if ($docQ->exists()) {
-                return response()->json([
-                    'available' => false,
-                    'field' => 'document',
-                    'message' => 'Este CPF já está cadastrado.',
-                ]);
+                return response()->json($unavailableDoc);
             }
 
-            return response()->json(['available' => true]);
+            return response()->json(['available' => true, 'message' => null]);
         }
 
         if (! BrazilianDocuments::isValidCnpj($docDigits)) {
@@ -186,12 +194,8 @@ class InfoprodutorRegistrationController extends Controller
             ], 422);
         }
 
-        if ($blocked = BlockedDocuments::messageFor($docDigits)) {
-            return response()->json([
-                'available' => false,
-                'field' => 'document',
-                'message' => $blocked,
-            ]);
+        if (BlockedDocuments::messageFor($docDigits)) {
+            return response()->json($unavailableDoc);
         }
 
         $docQ2 = User::query()->where('document', $docDigits);
@@ -199,11 +203,7 @@ class InfoprodutorRegistrationController extends Controller
             $docQ2->where('id', '!=', Auth::id());
         }
         if ($docQ2->exists()) {
-            return response()->json([
-                'available' => false,
-                'field' => 'document',
-                'message' => 'Este CNPJ já está cadastrado.',
-            ]);
+            return response()->json($unavailableDoc);
         }
 
         $rep = BrazilianDocuments::digits((string) ($validated['legal_representative_cpf'] ?? ''));
@@ -214,12 +214,8 @@ class InfoprodutorRegistrationController extends Controller
             ], 422);
         }
 
-        if ($blocked = BlockedDocuments::messageFor($rep)) {
-            return response()->json([
-                'available' => false,
-                'field' => 'legal_representative_cpf',
-                'message' => $blocked,
-            ]);
+        if (BlockedDocuments::messageFor($rep)) {
+            return response()->json($unavailableRep);
         }
 
         $lrQ = User::query()->where('legal_representative_cpf', $rep);
@@ -227,11 +223,7 @@ class InfoprodutorRegistrationController extends Controller
             $lrQ->where('id', '!=', Auth::id());
         }
         if ($lrQ->exists()) {
-            return response()->json([
-                'available' => false,
-                'field' => 'legal_representative_cpf',
-                'message' => 'Este CPF já está vinculado a outra conta.',
-            ]);
+            return response()->json($unavailableRep);
         }
 
         $lrDoc = User::query()->where('document', $rep);
@@ -239,14 +231,10 @@ class InfoprodutorRegistrationController extends Controller
             $lrDoc->where('id', '!=', Auth::id());
         }
         if ($lrDoc->exists()) {
-            return response()->json([
-                'available' => false,
-                'field' => 'legal_representative_cpf',
-                'message' => 'Este CPF já está cadastrado como titular de outra conta.',
-            ]);
+            return response()->json($unavailableRep);
         }
 
-        return response()->json(['available' => true]);
+        return response()->json(['available' => true, 'message' => null]);
     }
 
     /**
@@ -257,6 +245,11 @@ class InfoprodutorRegistrationController extends Controller
     {
         if ($blocked = $this->denyIfRegistrationClosedJson($request)) {
             return $blocked;
+        }
+
+        // R2-20 / R3-31: com Turnstile de cadastro ativo, exigir token antes de oracle de razão social.
+        if ($oracleDenied = $this->denyIfRegistrationOracleTurnstileInvalid($request)) {
+            return $oracleDenied;
         }
 
         $validated = $request->validate([
@@ -387,28 +380,19 @@ class InfoprodutorRegistrationController extends Controller
             }
         }
 
-        if ($blocked = BlockedDocuments::messageFor($docDigits)) {
-            return back()->withErrors(['document' => $blocked])->withInput();
-        }
-
-        if (User::query()->where('document', $docDigits)->exists()) {
-            return back()->withErrors([
-                'document' => $validated['person_type'] === 'pf'
-                    ? 'Este CPF já está cadastrado.'
-                    : 'Este CNPJ já está cadastrado.',
-            ])->withInput();
+        // Mensagens uniformes (P1.4): não distinguir bloqueio KYC vs documento já cadastrado.
+        if (BlockedDocuments::messageFor($docDigits) || User::query()->where('document', $docDigits)->exists()) {
+            return back()->withErrors(['document' => 'Documento não disponível.'])->withInput();
         }
 
         if ($validated['person_type'] === 'pj') {
             $repDigits = BrazilianDocuments::digits((string) $validated['legal_representative_cpf']);
-            if ($blocked = BlockedDocuments::messageFor($repDigits)) {
-                return back()->withErrors(['legal_representative_cpf' => $blocked])->withInput();
-            }
-            if (User::query()->where('legal_representative_cpf', $repDigits)->exists()) {
-                return back()->withErrors(['legal_representative_cpf' => 'Este CPF já está vinculado a outra conta.'])->withInput();
-            }
-            if (User::query()->where('document', $repDigits)->exists()) {
-                return back()->withErrors(['legal_representative_cpf' => 'Este CPF já está cadastrado como titular de outra conta.'])->withInput();
+            if (
+                BlockedDocuments::messageFor($repDigits)
+                || User::query()->where('legal_representative_cpf', $repDigits)->exists()
+                || User::query()->where('document', $repDigits)->exists()
+            ) {
+                return back()->withErrors(['legal_representative_cpf' => 'Documento não disponível.'])->withInput();
             }
         }
 
@@ -489,6 +473,7 @@ class InfoprodutorRegistrationController extends Controller
 
         Auth::login($user);
         $request->session()->regenerate();
+        CredentialSessionRevoker::stampSession($request, $user);
 
         $inviteAccepted = false;
         if (! empty($validated['coproducer_invite'])) {
@@ -596,28 +581,22 @@ class InfoprodutorRegistrationController extends Controller
             }
         }
 
-        if ($blocked = BlockedDocuments::messageFor($docDigits)) {
-            return back()->withErrors(['document' => $blocked])->withInput();
-        }
-
-        if (User::query()->where('document', $docDigits)->where('id', '!=', $user->id)->exists()) {
-            return back()->withErrors([
-                'document' => $validated['person_type'] === 'pf'
-                    ? 'Este CPF já está cadastrado.'
-                    : 'Este CNPJ já está cadastrado.',
-            ])->withInput();
+        // Mensagens uniformes (P1.4): não distinguir bloqueio KYC vs documento já cadastrado.
+        if (
+            BlockedDocuments::messageFor($docDigits)
+            || User::query()->where('document', $docDigits)->where('id', '!=', $user->id)->exists()
+        ) {
+            return back()->withErrors(['document' => 'Documento não disponível.'])->withInput();
         }
 
         if ($validated['person_type'] === 'pj') {
             $repDigits = BrazilianDocuments::digits((string) $validated['legal_representative_cpf']);
-            if ($blocked = BlockedDocuments::messageFor($repDigits)) {
-                return back()->withErrors(['legal_representative_cpf' => $blocked])->withInput();
-            }
-            if (User::query()->where('legal_representative_cpf', $repDigits)->where('id', '!=', $user->id)->exists()) {
-                return back()->withErrors(['legal_representative_cpf' => 'Este CPF já está vinculado a outra conta.'])->withInput();
-            }
-            if (User::query()->where('document', $repDigits)->where('id', '!=', $user->id)->exists()) {
-                return back()->withErrors(['legal_representative_cpf' => 'Este CPF já está cadastrado como titular de outra conta.'])->withInput();
+            if (
+                BlockedDocuments::messageFor($repDigits)
+                || User::query()->where('legal_representative_cpf', $repDigits)->where('id', '!=', $user->id)->exists()
+                || User::query()->where('document', $repDigits)->where('id', '!=', $user->id)->exists()
+            ) {
+                return back()->withErrors(['legal_representative_cpf' => 'Documento não disponível.'])->withInput();
             }
         }
 
@@ -759,6 +738,27 @@ class InfoprodutorRegistrationController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * P1.4: oráculos pré-auth (e-mail/documento/CNPJ) exigem o mesmo Turnstile do cadastro quando ativo.
+     */
+    private function denyIfRegistrationOracleTurnstileInvalid(Request $request): ?\Illuminate\Http\JsonResponse
+    {
+        if (! RegistrationTurnstileSettings::isRequired()) {
+            return null;
+        }
+
+        $token = trim((string) $request->input('turnstile_token', ''));
+        if ($token !== '' && $this->turnstileVerifier->verify($token, $request->ip())) {
+            return null;
+        }
+
+        return response()->json([
+            'ok' => false,
+            'available' => false,
+            'message' => 'Confirme que você não é um robô e tente novamente.',
+        ], 403);
     }
 
     private function rejectRegistrationHoneypot(Request $request): ?RedirectResponse

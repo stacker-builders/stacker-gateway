@@ -97,12 +97,12 @@ class KycRejectAndBlockTest extends TestCase
         ])->assertOk()->assertJson([
             'available' => false,
             'field' => 'document',
-            'message' => 'Este CPF já existe na plataforma e está bloqueado.',
+            'message' => 'Documento não disponível.',
         ]);
 
         $this->post('/cadastro', $this->registrationPayload())
             ->assertSessionHasErrors([
-                'document' => 'Este CPF já existe na plataforma e está bloqueado.',
+                'document' => 'Documento não disponível.',
             ]);
 
         $this->assertNull(User::query()->where('email', 'outra-pessoa@example.com')->first());
@@ -162,7 +162,8 @@ class KycRejectAndBlockTest extends TestCase
             'legal_representative_cpf' => '11144477735',
         ])->assertOk()->assertJson([
             'available' => false,
-            'message' => 'Este CNPJ já existe na plataforma e está bloqueado.',
+            'field' => 'document',
+            'message' => 'Documento não disponível.',
         ]);
 
         $this->postJson('/cadastro/validar-documento', [
@@ -172,7 +173,7 @@ class KycRejectAndBlockTest extends TestCase
         ])->assertOk()->assertJson([
             'available' => false,
             'field' => 'legal_representative_cpf',
-            'message' => 'Este CPF já existe na plataforma e está bloqueado.',
+            'message' => 'Documento não disponível.',
         ]);
 
         $this->post('/cadastro', $this->registrationPayload([
@@ -182,7 +183,7 @@ class KycRejectAndBlockTest extends TestCase
             'legal_representative_cpf' => '11144477735',
             'email' => 'outra-empresa@example.com',
         ]))->assertSessionHasErrors([
-            'document' => 'Este CNPJ já existe na plataforma e está bloqueado.',
+            'document' => 'Documento não disponível.',
         ]);
     }
 
@@ -201,7 +202,8 @@ class KycRejectAndBlockTest extends TestCase
             'document' => '529.982.247-25',
         ])->assertOk()->assertJson([
             'available' => false,
-            'message' => 'Este CPF já existe na plataforma e está bloqueado.',
+            'field' => 'document',
+            'message' => 'Documento não disponível.',
         ]);
     }
 }

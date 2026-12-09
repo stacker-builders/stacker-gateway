@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Gateways\GatewayRegistry;
 use App\Services\PlatformPaymentMethods;
 use App\Support\PlatformGa4Settings;
+use App\Support\Rls\TenantOwnershipGuard;
 use App\Support\SaleOrigin;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -50,6 +51,7 @@ class Order extends Model
         });
 
         static::saving(function (Order $order) {
+            TenantOwnershipGuard::assertModelProductOwnership($order);
             $order->syncAffiliateColumnsFromMetadata();
             if ($order->sale_origin === null || $order->sale_origin === '') {
                 $origin = SaleOrigin::resolveForOrder($order);

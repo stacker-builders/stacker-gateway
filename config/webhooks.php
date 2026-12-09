@@ -25,8 +25,41 @@ return [
         'xflow' => env('WEBHOOK_RECONFIRM_FAIL_POLICY_XFLOW', 'reject'),
         'okto' => env('WEBHOOK_RECONFIRM_FAIL_POLICY_OKTO', 'reject'),
         'xpag' => env('WEBHOOK_RECONFIRM_FAIL_POLICY_XPAG', 'reject'),
+        'bspay' => env('WEBHOOK_RECONFIRM_FAIL_POLICY_BSPAY', 'reject'),
+        'versell' => env('WEBHOOK_RECONFIRM_FAIL_POLICY_VERSELL', 'reject'),
         'efi' => env('WEBHOOK_RECONFIRM_FAIL_POLICY_EFI'),
         'stripe' => env('WEBHOOK_RECONFIRM_FAIL_POLICY_STRIPE'),
         'onlyup' => env('WEBHOOK_RECONFIRM_FAIL_POLICY_ONLYUP', 'reject'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | BSPay — IPs oficiais de origem dos webhooks
+    | @see https://doc.bspay.co/webhooks
+    |--------------------------------------------------------------------------
+    */
+    'bspay' => [
+        'source_ips' => array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env(
+                'BSPAY_WEBHOOK_SOURCE_IPS',
+                '185.193.127.186,2a0a:3840:1337:127::b9c1:7fba:1337'
+            ))
+        ))),
+        // Em produção deve permanecer false. Só liberar com consciência de risco.
+        'skip_ip_check' => filter_var(env('BSPAY_WEBHOOK_SKIP_IP_CHECK', false), FILTER_VALIDATE_BOOLEAN),
+        'skip_ip_check_in_testing' => filter_var(env('BSPAY_WEBHOOK_SKIP_IP_CHECK_IN_TESTING', true), FILTER_VALIDATE_BOOLEAN),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Mercado Pago — tolerância do timestamp (ts) do header x-signature
+    |--------------------------------------------------------------------------
+    |
+    | 0 = desativa checagem de frescor (ainda valida HMAC). Default 15 min.
+    |
+    */
+    'mercadopago' => [
+        'signature_tolerance_seconds' => (int) env('MERCADOPAGO_WEBHOOK_SIGNATURE_TOLERANCE', 900),
     ],
 ];

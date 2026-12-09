@@ -123,11 +123,53 @@ return [
         'enabled' => filter_var(env('CHECKOUT_IFRAME_EMBED', true), FILTER_VALIDATE_BOOLEAN),
     ],
 
+    /*
+    | P2.2 / R2-19 — login (seller/platform/member/2FA). IP via TrustProxies.
+    | Redis (CACHE_STORE=redis) compartilha contadores entre réplicas.
+    */
+    'auth_security' => [
+        'rate_limits' => [
+            'login_per_minute_ip_email' => max(1, (int) env('AUTH_RATE_LOGIN_IP_EMAIL_PER_MINUTE', 5)),
+            'login_per_minute_ip' => max(1, (int) env('AUTH_RATE_LOGIN_IP_PER_MINUTE', 20)),
+            'login_per_hour_email' => max(1, (int) env('AUTH_RATE_LOGIN_EMAIL_PER_HOUR', 30)),
+        ],
+    ],
+
+    /*
+    | P2.4 / R2-17 · R3-22 — HTTP de saída para URLs de usuário (webhooks).
+    | Clientes de adquirentes / Evolution / Telegram / Meta NÃO usam este bloco.
+    */
+    'outbound_http' => [
+        'timeout' => max(1, (int) env('OUTBOUND_HTTP_TIMEOUT', 15)),
+        'connect_timeout' => max(1, (int) env('OUTBOUND_HTTP_CONNECT_TIMEOUT', 5)),
+        'max_body_bytes' => max(1024, (int) env('OUTBOUND_HTTP_MAX_BODY_BYTES', 65536)),
+    ],
+
+    /*
+    | P2.3 / R2-16 — antiabuso upload KYC (seller autenticado).
+    | RateLimiter nomeado kyc-upload + quotas de volume. Sem migration.
+    | Turnstile opcional: exige wiring de UI; default off (não substitui auth).
+    */
+    'kyc_security' => [
+        'rate_limits' => [
+            'upload_per_minute_user' => max(1, (int) env('KYC_RATE_UPLOAD_USER_PER_MINUTE', 6)),
+            'upload_per_hour_user' => max(1, (int) env('KYC_RATE_UPLOAD_USER_PER_HOUR', 15)),
+            'upload_per_day_user' => max(1, (int) env('KYC_RATE_UPLOAD_USER_PER_DAY', 40)),
+            'upload_per_minute_ip' => max(1, (int) env('KYC_RATE_UPLOAD_IP_PER_MINUTE', 12)),
+        ],
+        'max_uploads_per_day' => max(1, (int) env('KYC_QUOTA_UPLOADS_PER_DAY', 40)),
+        'max_replacements_per_kind_per_day' => max(1, (int) env('KYC_QUOTA_REPLACEMENTS_PER_KIND_PER_DAY', 8)),
+        /** Soma size_bytes de kyc_documents do subject (após limpeza de blobs supersedidos). */
+        'max_total_bytes_per_user' => max(1_048_576, (int) env('KYC_QUOTA_MAX_BYTES_PER_USER', 104_857_600)),
+    ],
+
     'checkout_security' => [
         'min_seconds_before_pay' => max(0, (int) env('CHECKOUT_MIN_SECONDS_BEFORE_PAY', 2)),
         'duplicate_pending_minutes' => max(1, (int) env('CHECKOUT_DUPLICATE_PENDING_MINUTES', 15)),
         'max_pending_per_email' => max(1, (int) env('CHECKOUT_MAX_PENDING_PER_EMAIL', 3)),
         'session_max_age_hours' => max(1, (int) env('CHECKOUT_SESSION_MAX_AGE_HOURS', 2)),
+        /** Posse thank-you via CST puro (sem assinatura): TTL alinhado à URL assinada (48h). 0 = desliga. */
+        'thank_you_cst_max_age_hours' => max(0, (int) env('CHECKOUT_THANK_YOU_CST_MAX_AGE_HOURS', 48)),
         'server_idempotency_ttl_seconds' => max(30, (int) env('CHECKOUT_SERVER_IDEMPOTENCY_TTL', 120)),
         'rate_limits' => [
             /** Boleto, pix_auto e demais métodos (exceto pix/cartão/wallets). */
@@ -145,6 +187,9 @@ return [
             'track_per_minute' => max(1, (int) env('CHECKOUT_RATE_TRACK_PER_MINUTE', 30)),
             'coupon_per_minute' => max(1, (int) env('CHECKOUT_RATE_COUPON_PER_MINUTE', 20)),
             'shipping_quote_per_minute' => max(1, (int) env('CHECKOUT_RATE_SHIPPING_QUOTE_PER_MINUTE', 30)),
+            /** P2.2 / R2-31 — pixel ack/events (antes throttle:120,1). */
+            'pixel_per_minute_ip' => max(1, (int) env('CHECKOUT_RATE_PIXEL_IP_PER_MINUTE', 30)),
+            'pixel_per_minute_session' => max(1, (int) env('CHECKOUT_RATE_PIXEL_SESSION_PER_MINUTE', 60)),
         ],
     ],
 
@@ -155,5 +200,30 @@ return [
         'license_disabled' => env('APP_ENV', 'production') === 'local'
             && filter_var(env('STACKER_LICENSE_DISABLED', false), FILTER_VALIDATE_BOOLEAN),
         'support_whatsapp' => env('STACKER_SUPPORT_WHATSAPP'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | RLS experimental (P3.3) — DESABILITADO por padrão
+    |--------------------------------------------------------------------------
+    | Não habilita policies no banco. Apenas faz a app emitir SET LOCAL quando
+    | o laboratório PostgreSQL já tiver RLS (security/rls-lab/). Nunca ligar em
+    | instalação operacional sem autorização P3.4+.
+    */
+    'rls' => [
+        'experimental' => filter_var(env('GETFY_RLS_EXPERIMENTAL', false), FILTER_VALIDATE_BOOLEAN),
+        /** Se true e experimental=true, recusa drivers/databases fora do allowlist lab. */
+        'lab_guard' => filter_var(env('GETFY_RLS_LAB_GUARD', true), FILTER_VALIDATE_BOOLEAN),
+        /** Prefixos de DB permitidos com lab_guard (descartáveis). */
+        'allowed_database_prefixes' => ['stacker_p32_rls', 'stacker_p33_rls'],
+        /** Exigir RLS no banco (sentinel). Se true e ausente → falha fechada (sem fallback silencioso). */
+        'require_lab_sentinel' => filter_var(env('GETFY_RLS_REQUIRE_SENTINEL', false), FILTER_VALIDATE_BOOLEAN),
+        /** Limpar GUCs no terminate do request / finally do job. */
+        'clear_on_terminate' => filter_var(env('GETFY_RLS_CLEAR_ON_TERMINATE', true), FILTER_VALIDATE_BOOLEAN),
+        /**
+         * Conexão opcional para workers com papel getfy_system (senha distinta do HTTP).
+         * Vazia = usa default (ainda getfy_app + modo tenant/system conforme policies).
+         */
+        'system_connection' => env('GETFY_RLS_SYSTEM_CONNECTION'),
     ],
 ];
