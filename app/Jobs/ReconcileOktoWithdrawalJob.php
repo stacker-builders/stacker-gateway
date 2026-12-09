@@ -6,6 +6,8 @@ use App\Gateways\Okto\OktoDriver;
 use App\Models\GatewayCredential;
 use App\Models\Withdrawal;
 use App\Services\MerchantWithdrawalService;
+use App\Support\Rls\AppliesRlsJobCleanup;
+use App\Support\Rls\RunsUnderRls;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -15,9 +17,11 @@ use Illuminate\Support\Facades\Log;
 
 class ReconcileOktoWithdrawalJob implements ShouldQueue
 {
+    use AppliesRlsJobCleanup;
     use Dispatchable;
     use InteractsWithQueue;
     use Queueable;
+    use RunsUnderRls;
     use SerializesModels;
 
     public int $timeout = 90;
@@ -26,6 +30,7 @@ class ReconcileOktoWithdrawalJob implements ShouldQueue
 
     public function handle(): void
     {
+        $this->runUnderWithdrawalRls($this->withdrawalId, function () {
         $withdrawal = Withdrawal::query()->find($this->withdrawalId);
         if ($withdrawal === null
             || ! in_array($withdrawal->status, ['pending', 'processing'], true)
@@ -79,6 +84,7 @@ class ReconcileOktoWithdrawalJob implements ShouldQueue
         }
 
         $this->maybeReleaseForRetry();
+        });
     }
 
     private function maybeReleaseForRetry(): void

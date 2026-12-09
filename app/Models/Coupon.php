@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Rls\TenantOwnershipGuard;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -39,6 +40,13 @@ class Coupon extends Model
             'valid_until' => 'datetime',
             'is_active' => 'boolean',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(function (Coupon $coupon) {
+            TenantOwnershipGuard::assertModelProductOwnership($coupon);
+        });
     }
 
     /**

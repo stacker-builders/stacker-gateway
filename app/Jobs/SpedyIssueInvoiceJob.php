@@ -6,6 +6,8 @@ use App\Models\Order;
 use App\Models\SpedyIntegration;
 use App\Services\SellerIntegrationVisibility;
 use App\Services\SpedyService;
+use App\Support\Rls\AppliesRlsJobCleanup;
+use App\Support\Rls\RunsUnderRls;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -15,7 +17,8 @@ use Illuminate\Support\Facades\Log;
 
 class SpedyIssueInvoiceJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use AppliesRlsJobCleanup;
+    use Dispatchable, InteractsWithQueue, Queueable, RunsUnderRls, SerializesModels;
 
     public int $tries = 3;
 
@@ -28,42 +31,44 @@ class SpedyIssueInvoiceJob implements ShouldQueue
 
     public function handle(SpedyService $spedyService): void
     {
-        try {
-            $integration = SpedyIntegration::with('products:id')
-                ->find($this->spedyIntegrationId);
+        $this->runUnderOrderRls($this->orderId, function () use ($spedyService) {
+            try {
+                $integration = SpedyIntegration::with('products:id')
+                    ->find($this->spedyIntegrationId);
 
-            if (! $integration || ! $integration->is_active || ! $integration->api_key) {
-                return;
+                if (! $integration || ! $integration->is_active || ! $integration->api_key) {
+                    return;
+                }
+
+                $tenantId = $integration->tenant_id !== null ? (int) $integration->tenant_id : null;
+                if (! SellerIntegrationVisibility::effectiveForTenant(SellerIntegrationVisibility::SPEDY, $tenantId)) {
+                    return;
+                }
+
+                $order = Order::with(['user', 'product', 'orderItems.product', 'orderItems.productOffer', 'orderItems.subscriptionPlan'])
+                    ->find($this->orderId);
+
+                if (! $order) {
+                    return;
+                }
+
+                if (! $integration->appliesToProduct($order->product_id ? (string) $order->product_id : null)) {
+                    return;
+                }
+
+                $spedyService->createOrderAndIssueInvoices(
+                    $order,
+                    $integration->api_key,
+                    $integration->environment ?? SpedyIntegration::ENVIRONMENT_PRODUCTION
+                );
+            } catch (\Throwable $e) {
+                Log::warning('SpedyIssueInvoiceJob failed', [
+                    'order_id' => $this->orderId,
+                    'spedy_integration_id' => $this->spedyIntegrationId,
+                    'message' => $e->getMessage(),
+                ]);
+                // Não relançar: evita FAIL na fila; o erro já foi registrado em log
             }
-
-            $tenantId = $integration->tenant_id !== null ? (int) $integration->tenant_id : null;
-            if (! SellerIntegrationVisibility::effectiveForTenant(SellerIntegrationVisibility::SPEDY, $tenantId)) {
-                return;
-            }
-
-            $order = Order::with(['user', 'product', 'orderItems.product', 'orderItems.productOffer', 'orderItems.subscriptionPlan'])
-                ->find($this->orderId);
-
-            if (! $order) {
-                return;
-            }
-
-            if (! $integration->appliesToProduct($order->product_id ? (string) $order->product_id : null)) {
-                return;
-            }
-
-            $spedyService->createOrderAndIssueInvoices(
-                $order,
-                $integration->api_key,
-                $integration->environment ?? SpedyIntegration::ENVIRONMENT_PRODUCTION
-            );
-        } catch (\Throwable $e) {
-            Log::warning('SpedyIssueInvoiceJob failed', [
-                'order_id' => $this->orderId,
-                'spedy_integration_id' => $this->spedyIntegrationId,
-                'message' => $e->getMessage(),
-            ]);
-            // Não relançar: evita FAIL na fila; o erro já foi registrado em log
-        }
+        });
     }
 }

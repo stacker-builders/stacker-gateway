@@ -201,4 +201,29 @@ return [
             && filter_var(env('STACKER_LICENSE_DISABLED', false), FILTER_VALIDATE_BOOLEAN),
         'support_whatsapp' => env('STACKER_SUPPORT_WHATSAPP'),
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | RLS experimental (P3.3) — DESABILITADO por padrão
+    |--------------------------------------------------------------------------
+    | Não habilita policies no banco. Apenas faz a app emitir SET LOCAL quando
+    | o laboratório PostgreSQL já tiver RLS (security/rls-lab/). Nunca ligar em
+    | instalação operacional sem autorização P3.4+.
+    */
+    'rls' => [
+        'experimental' => filter_var(env('GETFY_RLS_EXPERIMENTAL', false), FILTER_VALIDATE_BOOLEAN),
+        /** Se true e experimental=true, recusa drivers/databases fora do allowlist lab. */
+        'lab_guard' => filter_var(env('GETFY_RLS_LAB_GUARD', true), FILTER_VALIDATE_BOOLEAN),
+        /** Prefixos de DB permitidos com lab_guard (descartáveis). */
+        'allowed_database_prefixes' => ['stacker_p32_rls', 'stacker_p33_rls'],
+        /** Exigir RLS no banco (sentinel). Se true e ausente → falha fechada (sem fallback silencioso). */
+        'require_lab_sentinel' => filter_var(env('GETFY_RLS_REQUIRE_SENTINEL', false), FILTER_VALIDATE_BOOLEAN),
+        /** Limpar GUCs no terminate do request / finally do job. */
+        'clear_on_terminate' => filter_var(env('GETFY_RLS_CLEAR_ON_TERMINATE', true), FILTER_VALIDATE_BOOLEAN),
+        /**
+         * Conexão opcional para workers com papel getfy_system (senha distinta do HTTP).
+         * Vazia = usa default (ainda getfy_app + modo tenant/system conforme policies).
+         */
+        'system_connection' => env('GETFY_RLS_SYSTEM_CONNECTION'),
+    ],
 ];

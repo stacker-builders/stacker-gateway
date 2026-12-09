@@ -5,6 +5,8 @@ namespace App\Jobs;
 use App\Models\ApiApplication;
 use App\Models\Order;
 use App\Services\OrderFeeBreakdownService;
+use App\Support\Rls\AppliesRlsJobCleanup;
+use App\Support\Rls\RunsUnderRls;
 use App\Support\SafeOutboundHttp;
 use App\Support\WebhookCustomerPayload;
 use InvalidArgumentException;
@@ -17,7 +19,8 @@ use Illuminate\Support\Facades\Log;
 
 class SendApiApplicationWebhookJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use AppliesRlsJobCleanup;
+    use Dispatchable, InteractsWithQueue, Queueable, RunsUnderRls, SerializesModels;
 
     public int $tries = 3;
 
@@ -31,6 +34,13 @@ class SendApiApplicationWebhookJob implements ShouldQueue
     }
 
     public function handle(): void
+    {
+        $this->runUnderOrderRls($this->orderId, function () {
+            $this->handleWithinOrderContext();
+        });
+    }
+
+    private function handleWithinOrderContext(): void
     {
         $order = Order::with('apiApplication')->find($this->orderId);
         if (! $order || ! $order->api_application_id) {

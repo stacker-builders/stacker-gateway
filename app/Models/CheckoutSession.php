@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Rls\TenantOwnershipGuard;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Http\Request;
@@ -42,6 +43,13 @@ class CheckoutSession extends Model
         'from_marketplace',
         'abandoned_webhook_fired_at',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (CheckoutSession $session) {
+            TenantOwnershipGuard::assertModelProductOwnership($session);
+        });
+    }
 
     protected function casts(): array
     {

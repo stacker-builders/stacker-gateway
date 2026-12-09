@@ -105,6 +105,8 @@ class PlatformMerchantReferralAssignTest extends TestCase
             'tenant_id' => null,
         ]);
         $secret = $this->enableTotp($admin);
+        // actingAs usa a instância em memória; isEnabledFor exige totp_* após enrollment.
+        $admin = $admin->fresh();
         $referrer = $this->seller(['name' => 'Indicador', 'email' => 'indicador-ok@example.com']);
         $referred = $this->seller(['name' => 'Indicado', 'email' => 'indicado-ok@example.com']);
 
@@ -194,6 +196,7 @@ class PlatformMerchantReferralAssignTest extends TestCase
             'tenant_id' => null,
         ]);
         $secret = $this->enableTotp($admin);
+        $admin = $admin->fresh();
         $current = $this->seller(['email' => 'indicador-atual@example.com']);
         $next = $this->seller(['email' => 'indicador-novo@example.com']);
         $referred = $this->seller(['email' => 'indicado-comissao@example.com']);

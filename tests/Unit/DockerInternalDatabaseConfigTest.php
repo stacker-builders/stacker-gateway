@@ -7,8 +7,26 @@ use App\Support\DockerInternalDatabaseConfig;
 use Illuminate\Support\Facades\Config;
 use Tests\TestCase;
 
+/**
+ * Não usa schema — evita RefreshDatabase e restaura conexão após mutar Config pgsql
+ * (envenenava a suíte Unit quando o arquivo passou a ser carregado pelo PHPUnit).
+ */
 class DockerInternalDatabaseConfigTest extends TestCase
 {
+    protected function refreshTestDatabase(): void
+    {
+        // intencionalmente vazio
+    }
+
+    protected function tearDown(): void
+    {
+        putenv('GETFY_DOCKER');
+        unset($_ENV['GETFY_DOCKER'], $_SERVER['GETFY_DOCKER']);
+        Config::set('database.default', 'sqlite');
+        Config::set('database.connections.sqlite.database', ':memory:');
+        parent::tearDown();
+    }
+
     public function test_normalizes_postgres_host_port_5433_to_5432_in_docker(): void
     {
         putenv('GETFY_DOCKER=true');
@@ -21,9 +39,6 @@ class DockerInternalDatabaseConfigTest extends TestCase
         DockerInternalDatabaseConfig::normalize();
 
         $this->assertSame('5432', (string) config('database.connections.pgsql.port'));
-
-        putenv('GETFY_DOCKER');
-        unset($_ENV['GETFY_DOCKER']);
     }
 
     public function test_does_not_change_external_host_port(): void
@@ -38,14 +53,16 @@ class DockerInternalDatabaseConfigTest extends TestCase
         DockerInternalDatabaseConfig::normalize();
 
         $this->assertSame('5433', (string) config('database.connections.pgsql.port'));
-
-        putenv('GETFY_DOCKER');
-        unset($_ENV['GETFY_DOCKER']);
     }
 }
 
 class TransientInfrastructureExceptionTest extends TestCase
 {
+    protected function refreshTestDatabase(): void
+    {
+        // intencionalmente vazio
+    }
+
     public function test_matches_connection_refused(): void
     {
         $e = new \PDOException('SQLSTATE[08006] Connection refused: postgres:5433');

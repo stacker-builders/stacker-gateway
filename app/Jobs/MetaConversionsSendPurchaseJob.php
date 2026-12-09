@@ -4,6 +4,8 @@ namespace App\Jobs;
 
 use App\Models\Order;
 use App\Services\Meta\MetaTrackingService;
+use App\Support\Rls\AppliesRlsJobCleanup;
+use App\Support\Rls\RunsUnderRls;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -16,7 +18,8 @@ use Illuminate\Support\Facades\Log;
  */
 class MetaConversionsSendPurchaseJob implements ShouldQueue
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    use AppliesRlsJobCleanup;
+    use Dispatchable, InteractsWithQueue, Queueable, RunsUnderRls, SerializesModels;
 
     public int $tries = 3;
 
@@ -27,23 +30,25 @@ class MetaConversionsSendPurchaseJob implements ShouldQueue
 
     public function handle(MetaTrackingService $service): void
     {
-        $order = Order::query()->find($this->orderId);
-        if (! $order) {
-            return;
-        }
+        $this->runUnderOrderRls($this->orderId, function () use ($service) {
+            $order = Order::query()->find($this->orderId);
+            if (! $order) {
+                return;
+            }
 
-        $meta = is_array($order->metadata) ? $order->metadata : [];
-        if (! empty($meta['meta_capi_sent_purchase'])) {
-            return;
-        }
+            $meta = is_array($order->metadata) ? $order->metadata : [];
+            if (! empty($meta['meta_capi_sent_purchase'])) {
+                return;
+            }
 
-        $queued = $service->queuePurchaseForOrder($order);
+            $queued = $service->queuePurchaseForOrder($order);
 
-        if ($queued === []) {
-            Log::info('Meta CAPI purchase skipped: no eligible Meta pixel configured for order', [
-                'order_id' => $order->id,
-                'tenant_id' => $order->tenant_id,
-            ]);
-        }
+            if ($queued === []) {
+                Log::info('Meta CAPI purchase skipped: no eligible Meta pixel configured for order', [
+                    'order_id' => $order->id,
+                    'tenant_id' => $order->tenant_id,
+                ]);
+            }
+        });
     }
 }

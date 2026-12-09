@@ -77,6 +77,8 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\PreventCacheForHtml::class,
             \App\Http\Middleware\SecurityHeaders::class,
             \App\Http\Middleware\RunScheduleFallback::class,
+            // P3.3: no-op se GETFY_RLS_EXPERIMENTAL=false; limpa GUCs no terminate.
+            \App\Http\Middleware\ApplyRlsTenantContext::class,
         ]);
         $middleware->api(append: [
             \App\Http\Middleware\BlockMutationsWhenDemoMode::class,
@@ -102,6 +104,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'installer.access' => \App\Http\Middleware\EnsureInstallerAccess::class,
             'mp.balance.tool' => \App\Http\Middleware\EnsureMercadoPagoBalanceToolEnabled::class,
             'stacker.license' => \App\Http\Middleware\EnsureStackerLicense::class,
+            'rls.tenant' => \App\Http\Middleware\ApplyRlsTenantContext::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

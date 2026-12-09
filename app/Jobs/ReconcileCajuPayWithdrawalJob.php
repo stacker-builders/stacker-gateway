@@ -5,6 +5,8 @@ namespace App\Jobs;
 use App\Models\Withdrawal;
 use App\Services\CajuPay\CajuPayWithdrawalReconcileService;
 use App\Services\MerchantWithdrawalService;
+use App\Support\Rls\AppliesRlsJobCleanup;
+use App\Support\Rls\RunsUnderRls;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -19,9 +21,11 @@ use Illuminate\Support\Facades\Log;
  */
 class ReconcileCajuPayWithdrawalJob implements ShouldQueue
 {
+    use AppliesRlsJobCleanup;
     use Dispatchable;
     use InteractsWithQueue;
     use Queueable;
+    use RunsUnderRls;
     use SerializesModels;
 
     public const MAX_ATTEMPTS = 30;
@@ -36,26 +40,28 @@ class ReconcileCajuPayWithdrawalJob implements ShouldQueue
     {
         $reconcile ??= app(CajuPayWithdrawalReconcileService::class);
 
-        $withdrawal = Withdrawal::query()->find($this->withdrawalId);
-        if ($withdrawal === null
-            || ! in_array($withdrawal->status, ['pending', 'processing'], true)
-            || $withdrawal->payout_provider !== 'cajupay') {
-            return;
-        }
+        $this->runUnderWithdrawalRls($this->withdrawalId, function () use ($reconcile) {
+            $withdrawal = Withdrawal::query()->find($this->withdrawalId);
+            if ($withdrawal === null
+                || ! in_array($withdrawal->status, ['pending', 'processing'], true)
+                || $withdrawal->payout_provider !== 'cajupay') {
+                return;
+            }
 
-        $externalId = trim((string) $withdrawal->payout_external_id);
-        if ($externalId === '') {
-            return;
-        }
+            $externalId = trim((string) $withdrawal->payout_external_id);
+            if ($externalId === '') {
+                return;
+            }
 
-        $outcome = $reconcile->reconcile($withdrawal);
-        $this->recordAttemptMeta($withdrawal->fresh() ?? $withdrawal, $outcome['api_status'] ?? null);
+            $outcome = $reconcile->reconcile($withdrawal);
+            $this->recordAttemptMeta($withdrawal->fresh() ?? $withdrawal, $outcome['api_status'] ?? null);
 
-        if (($outcome['result'] ?? null) === 'paid' || ($outcome['result'] ?? null) === 'failed') {
-            return;
-        }
+            if (($outcome['result'] ?? null) === 'paid' || ($outcome['result'] ?? null) === 'failed') {
+                return;
+            }
 
-        $this->maybeReleaseForRetry($outcome['api_status'] ?? null);
+            $this->maybeReleaseForRetry($outcome['api_status'] ?? null);
+        });
     }
 
     private function recordAttemptMeta(Withdrawal $withdrawal, ?string $apiStatus): void

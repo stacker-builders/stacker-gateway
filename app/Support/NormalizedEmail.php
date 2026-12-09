@@ -92,6 +92,27 @@ class NormalizedEmail
     /**
      * Mantém email_canonical / conflict alinhados ao e-mail (sem alterar o e-mail de login).
      */
+    /**
+     * Recupera canônico após bypass de Query Builder (não substitui o evento Eloquent).
+     * Fail-safe: não faz merge; marca conflict se o canônico já tiver holder.
+     */
+    public static function syncCanonicalForUserId(int $userId): bool
+    {
+        if ($userId <= 0 || ! Schema::hasColumn('users', 'email_canonical')) {
+            return false;
+        }
+
+        $user = User::query()->find($userId);
+        if (! $user) {
+            return false;
+        }
+
+        self::syncCanonicalAttributes($user);
+        $user->saveQuietly();
+
+        return true;
+    }
+
     public static function syncCanonicalAttributes(User $user): void
     {
         if (! Schema::hasColumn('users', 'email_canonical')) {

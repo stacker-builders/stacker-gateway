@@ -15,6 +15,7 @@ use App\Models\GatewayCredential;
 use App\Support\AffiliateOrderMetadata;
 use App\Support\CheckoutDisplayCurrency;
 use App\Support\GatewayPaymentCredentials;
+use App\Support\Rls\RlsContext;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -1043,45 +1044,55 @@ class CheckoutController extends Controller
         }
 
         $createOrderAndItems = function (array $payload) use ($product, $amount, $productOfferId, $subscriptionPlanId, $selectedBumps) {
-            $order = Order::create($payload);
-            if (! empty($payload['coupon_code'])
-                && ! app(CouponCheckoutService::class)->reserveForOrder($order->fresh())) {
-                $order->delete();
-                throw \Illuminate\Validation\ValidationException::withMessages([
-                    'coupon_code' => ['Este cupom esgotou o limite de usos. Tente outro cupom.'],
-                ]);
-            }
-            if (\Illuminate\Support\Facades\Schema::hasColumn('orders', 'metrics_session_key')) {
-                $ms = is_array($payload['metadata'] ?? null) ? ($payload['metadata']['metrics_session_key'] ?? null) : null;
-                $ms = $this->resolveValidMetricsSessionKey($ms);
-                if ($ms !== null) {
-                    $order->forceFill(['metrics_session_key' => $ms])->save();
+            $create = function () use ($payload, $product, $amount, $productOfferId, $subscriptionPlanId, $selectedBumps) {
+                $order = Order::create($payload);
+                if (! empty($payload['coupon_code'])
+                    && ! app(CouponCheckoutService::class)->reserveForOrder($order->fresh())) {
+                    $order->delete();
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'coupon_code' => ['Este cupom esgotou o limite de usos. Tente outro cupom.'],
+                    ]);
                 }
-            }
-            OrderItem::create([
-                'order_id' => $order->id,
-                'product_id' => $product->id,
-                'product_offer_id' => $productOfferId,
-                'subscription_plan_id' => $subscriptionPlanId,
-                'amount' => $amount,
-                'position' => 0,
-            ]);
-            $pos = 1;
-            foreach ($selectedBumps as $bump) {
+                if (\Illuminate\Support\Facades\Schema::hasColumn('orders', 'metrics_session_key')) {
+                    $ms = is_array($payload['metadata'] ?? null) ? ($payload['metadata']['metrics_session_key'] ?? null) : null;
+                    $ms = $this->resolveValidMetricsSessionKey($ms);
+                    if ($ms !== null) {
+                        $order->forceFill(['metrics_session_key' => $ms])->save();
+                    }
+                }
                 OrderItem::create([
                     'order_id' => $order->id,
-                    'product_id' => $bump->target_product_id,
-                    'product_offer_id' => $bump->target_product_offer_id,
-                    'subscription_plan_id' => null,
-                    'amount' => $bump->getEffectiveAmountBrl(),
-                    'position' => $pos++,
-                    'source' => OrderItem::SOURCE_ORDER_BUMP,
+                    'product_id' => $product->id,
+                    'product_offer_id' => $productOfferId,
+                    'subscription_plan_id' => $subscriptionPlanId,
+                    'amount' => $amount,
+                    'position' => 0,
                 ]);
+                $pos = 1;
+                foreach ($selectedBumps as $bump) {
+                    OrderItem::create([
+                        'order_id' => $order->id,
+                        'product_id' => $bump->target_product_id,
+                        'product_offer_id' => $bump->target_product_offer_id,
+                        'subscription_plan_id' => null,
+                        'amount' => $bump->getEffectiveAmountBrl(),
+                        'position' => $pos++,
+                        'source' => OrderItem::SOURCE_ORDER_BUMP,
+                    ]);
+                }
+
+                app(\App\Services\ProductBundleService::class)->snapshotIncludedProducts($order);
+
+                return $order;
+            };
+
+            // P3.3: SET LOCAL apenas na unidade de criação (não a request HTTP inteira).
+            $tenantId = (int) ($payload['tenant_id'] ?? 0);
+            if (RlsContext::enabled() && $tenantId > 0) {
+                return RlsContext::runAsTenant($tenantId, $create);
             }
 
-            app(\App\Services\ProductBundleService::class)->snapshotIncludedProducts($order);
-
-            return $order;
+            return $create();
         };
 
         $grantAccessForOrder = function (Order $order) {

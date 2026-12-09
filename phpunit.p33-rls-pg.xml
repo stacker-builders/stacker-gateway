@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- P3.3: Postgres lab stacker_p32_rls_lab + getfy_app. NÃO usar DB operacional. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+>
+    <testsuites>
+        <testsuite name="P3_3_RLS">
+            <file>tests/Feature/P3_3RlsContextPostgresTest.php</file>
+            <file>tests/Feature/P3_4CompositeFkPostgresTest.php</file>
+            <file>tests/Feature/P3_5ResolversFailClosedPostgresTest.php</file>
+            <file>tests/Unit/RlsContextDisabledTest.php</file>
+            <file>tests/Unit/TenantOwnershipGuardTest.php</file>
+            <file>tests/Unit/P3_5AffiliateActorGuardTest.php</file>
+        </testsuite>
+    </testsuites>
+    <php>
+        <env name="APP_ENV" value="testing"/>
+        <env name="APP_KEY" value="base64:2fl+Ktvkdu+g0oOmlCyyt/Mserc8VUcQdVfWFmLQGGg="/>
+        <env name="BCRYPT_ROUNDS" value="4"/>
+        <env name="CACHE_STORE" value="array"/>
+        <env name="MAIL_MAILER" value="array"/>
+        <env name="QUEUE_CONNECTION" value="sync"/>
+        <env name="SESSION_DRIVER" value="array"/>
+        <env name="DB_CONNECTION" value="pgsql" force="true"/>
+        <!-- DB_HOST: host.docker.internal a partir do container; 127.0.0.1 no host. -->
+        <env name="DB_HOST" value="host.docker.internal"/>
+        <env name="DB_PORT" value="55432" force="true"/>
+        <env name="DB_DATABASE" value="stacker_p32_rls_lab" force="true"/>
+        <env name="DB_USERNAME" value="getfy_app" force="true"/>
+        <env name="DB_PASSWORD" value="p32_app_synth_only" force="true"/>
+        <env name="GETFY_RLS_EXPERIMENTAL" value="true" force="true"/>
+        <env name="GETFY_RLS_LAB_GUARD" value="true" force="true"/>
+        <env name="GETFY_RLS_REQUIRE_SENTINEL" value="true" force="true"/>
+        <env name="P3_3_RLS_PG" value="1" force="true"/>
+        <env name="P3_4_RLS_PG" value="1" force="true"/>
+        <env name="P3_5_RLS_PG" value="1" force="true"/>
+    </php>
+</phpunit>

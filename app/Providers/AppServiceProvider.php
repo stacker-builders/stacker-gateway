@@ -51,6 +51,7 @@ use App\Policies\RefundRequestPolicy;
 use App\Support\DockerInternalDatabaseConfig;
 use App\Support\DockerSetupState;
 use App\Support\PublicAppUrl;
+use App\Support\Rls\RlsContext;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -86,6 +87,14 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Order::class, OrderPolicy::class);
         Gate::policy(Product::class, ProductPolicy::class);
         Gate::policy(RefundRequest::class, RefundRequestPolicy::class);
+
+        // P3.3 — limpeza de GUCs RLS após jobs (sucesso ou falha), workers persistentes.
+        Queue::after(function () {
+            RlsContext::clearSession();
+        });
+        Queue::exceptionOccurred(function () {
+            RlsContext::clearSession();
+        });
 
         $this->ensureRuntimeDirectories();
         DockerInternalDatabaseConfig::normalize();
