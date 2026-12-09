@@ -303,8 +303,8 @@ Route::get('/checkout/order-status', [\App\Http\Controllers\CheckoutController::
 Route::post('/checkout/shipping-quote', [\App\Http\Controllers\CheckoutController::class, 'shippingQuote'])
     ->name('checkout.shipping-quote')
     ->middleware('throttle:checkout-shipping-quote');
-Route::post('/checkout/pixel/purchase-ack', [\App\Http\Controllers\CheckoutController::class, 'purchasePixelAck'])->name('checkout.pixel.purchase-ack')->middleware('throttle:120,1');
-Route::post('/checkout/pixel/events', [\App\Http\Controllers\CheckoutMetaTrackingController::class, 'store'])->name('checkout.pixel.events')->middleware('throttle:120,1');
+Route::post('/checkout/pixel/purchase-ack', [\App\Http\Controllers\CheckoutController::class, 'purchasePixelAck'])->name('checkout.pixel.purchase-ack')->middleware('throttle:checkout-pixel');
+Route::post('/checkout/pixel/events', [\App\Http\Controllers\CheckoutMetaTrackingController::class, 'store'])->name('checkout.pixel.events')->middleware('throttle:checkout-pixel');
 Route::post('/checkout', [\App\Http\Controllers\CheckoutController::class, 'process'])
     ->name('checkout.process')
     ->middleware(['throttle:checkout-pay', 'throttle:checkout-pix', 'throttle:checkout-pix-email', 'throttle:checkout-card']);
@@ -969,9 +969,9 @@ Route::middleware(['auth', 'admin.tenant', 'seller.panel', 'stacker.license', 'r
 
     Route::get('/kyc', [\App\Http\Controllers\SellerKycController::class, 'show'])->name('kyc.upload');
     Route::post('/kyc/preferences', [\App\Http\Controllers\SellerKycController::class, 'updatePreferences'])->middleware('throttle:30,1')->name('kyc.preferences');
-    Route::post('/kyc/document', [\App\Http\Controllers\SellerKycController::class, 'uploadDocument'])->middleware('throttle:30,1')->name('kyc.document');
+    Route::post('/kyc/document', [\App\Http\Controllers\SellerKycController::class, 'uploadDocument'])->middleware('throttle:kyc-upload')->name('kyc.document');
     Route::post('/kyc/finalize', [\App\Http\Controllers\SellerKycController::class, 'finalize'])->middleware('throttle:15,1')->name('kyc.finalize');
-    Route::post('/kyc', [\App\Http\Controllers\SellerKycController::class, 'store'])->middleware('throttle:15,1')->name('kyc.store');
+    Route::post('/kyc', [\App\Http\Controllers\SellerKycController::class, 'store'])->middleware('throttle:kyc-upload')->name('kyc.store');
     Route::post('/kyc/didit', [\App\Http\Controllers\SellerKycController::class, 'startDidit'])->middleware('throttle:15,1')->name('kyc.didit');
 
     Route::middleware('team.permission:financeiro.view')->group(function () {

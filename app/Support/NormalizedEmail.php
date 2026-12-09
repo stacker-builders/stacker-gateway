@@ -3,16 +3,17 @@
 namespace App\Support;
 
 use App\Models\User;
+use Illuminate\Support\Facades\Schema;
 use Normalizer;
 
 /**
- * Normalização e unicidade de e-mail (P1.4 / R3-17 / R2-35).
+ * Normalização e unicidade de e-mail (P1.4 / R3-17 / R2-35 + P2.5 coluna canônica).
  *
  * - NFC + lower/trim
  * - Unicidade trata alias `local+tag@domínio` como o mesmo `local@domínio`
  * - Gmail/Googlemail: ignora pontos no local-part e unifica domínio
  *
- * Não reescreve o e-mail armazenado — só a checagem de colisão.
+ * Não reescreve o e-mail armazenado usado para login/comunicação — só a chave canônica.
  */
 class NormalizedEmail
 {
@@ -37,7 +38,7 @@ class NormalizedEmail
     }
 
     /**
-     * Forma canônica para unicidade (não necessariamente o valor persistido).
+     * Forma canônica para unicidade (não necessariamente o valor de login).
      */
     public static function canonicalForUniqueness(?string $email): string
     {
@@ -57,6 +58,82 @@ class NormalizedEmail
         return $local.'@'.$domain;
     }
 
+    /**
+     * Fingerprint seguro para logs (sem e-mail completo).
+     */
+    public static function fingerprint(?string $email): string
+    {
+        $normalized = self::normalize($email);
+        if ($normalized === '') {
+            return 'empty';
+        }
+
+        return substr(hash('sha256', $normalized), 0, 12);
+    }
+
+    public static function maskForDisplay(?string $email): string
+    {
+        $email = self::normalize($email);
+        if ($email === '' || ! str_contains($email, '@')) {
+            return '***';
+        }
+
+        [$local, $domain] = explode('@', $email, 2);
+        $localMask = strlen($local) <= 1 ? '*' : substr($local, 0, 1).str_repeat('*', min(6, strlen($local) - 1));
+        $domainParts = explode('.', $domain);
+        $domainMask = implode('.', array_map(
+            static fn (string $part): string => $part === '' ? '' : substr($part, 0, 1).'***',
+            $domainParts
+        ));
+
+        return $localMask.'@'.$domainMask;
+    }
+
+    /**
+     * Mantém email_canonical / conflict alinhados ao e-mail (sem alterar o e-mail de login).
+     */
+    public static function syncCanonicalAttributes(User $user): void
+    {
+        if (! Schema::hasColumn('users', 'email_canonical')) {
+            return;
+        }
+
+        $canonical = self::canonicalForUniqueness($user->email);
+        if ($canonical === '') {
+            $user->setAttribute('email_canonical', null);
+            $user->setAttribute('email_canonical_conflict', false);
+
+            return;
+        }
+
+        // Conta em revisão: só tenta reassumir canônico se o e-mail mudou.
+        if ((bool) ($user->email_canonical_conflict ?? false) && ! $user->isDirty('email')) {
+            return;
+        }
+
+        $holderId = User::query()
+            ->when($user->exists, static fn ($q) => $q->where('id', '!=', $user->id))
+            ->where('email_canonical', $canonical)
+            ->orderBy('id')
+            ->value('id');
+
+        if ($holderId !== null) {
+            // Deixa a unique do banco rejeitar creates; updates com conflito ficam em revisão.
+            if ($user->exists) {
+                $user->setAttribute('email_canonical', null);
+                $user->setAttribute('email_canonical_conflict', true);
+            } else {
+                $user->setAttribute('email_canonical', $canonical);
+                $user->setAttribute('email_canonical_conflict', false);
+            }
+
+            return;
+        }
+
+        $user->setAttribute('email_canonical', $canonical);
+        $user->setAttribute('email_canonical_conflict', false);
+    }
+
     public static function isReservedForRegistration(string $email): bool
     {
         $normalized = self::normalize($email);
@@ -65,6 +142,16 @@ class NormalizedEmail
         }
 
         $canonical = self::canonicalForUniqueness($normalized);
+
+        if (Schema::hasColumn('users', 'email_canonical') && $canonical !== '') {
+            $byCanonical = User::query()
+                ->where('role', User::ROLE_PLATFORM_ADMIN)
+                ->where('email_canonical', $canonical)
+                ->exists();
+            if ($byCanonical) {
+                return true;
+            }
+        }
 
         return User::query()
             ->where('role', User::ROLE_PLATFORM_ADMIN)
@@ -95,6 +182,29 @@ class NormalizedEmail
             return true;
         }
 
+        if (Schema::hasColumn('users', 'email_canonical') && $canonical !== '') {
+            if ((clone $query)->where('email_canonical', $canonical)->exists()) {
+                return true;
+            }
+
+            // Contas em conflito (canônico NULL) — varrer conjunto pequeno.
+            $orphans = (clone $query)
+                ->where(function ($q): void {
+                    $q->where('email_canonical_conflict', true)
+                        ->orWhereNull('email_canonical');
+                })
+                ->limit(5000)
+                ->pluck('email');
+
+            foreach ($orphans as $existing) {
+                if (self::canonicalForUniqueness((string) $existing) === $canonical) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         if (! str_contains($canonical, '@')) {
             return false;
         }
@@ -107,7 +217,6 @@ class NormalizedEmail
 
         $escapedLocal = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $canonLocal);
 
-        // Plus-alias e variantes exatas do local canônico.
         $aliasQuery = (clone $query)->where(function ($q) use ($canonLocal, $escapedLocal, $domains): void {
             foreach ($domains as $domain) {
                 $q->orWhereRaw('LOWER(email) = ?', [$canonLocal.'@'.$domain])
@@ -118,7 +227,6 @@ class NormalizedEmail
             return true;
         }
 
-        // Gmail: pontos no local-part (sem migration / coluna canônica).
         if ($canonDomain === 'gmail.com') {
             $gmailEmails = (clone $query)
                 ->where(function ($q): void {

@@ -8,7 +8,7 @@
         || str_starts_with($path, 'plataforma/login')
     );
 @endphp
-<script>
+<script @if(!empty($cspNonce)) nonce="{{ $cspNonce }}" @endif>
 (function(){try{
     var policy=@json($scheme);
     var ignoreStored=@json($ignoreStoredTheme);

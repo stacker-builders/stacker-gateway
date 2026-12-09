@@ -12,6 +12,7 @@ use App\Models\ApiWebhookDelivery;
 use App\Models\User;
 use App\Services\Api\ApiWebhookDeliveryService;
 use App\Support\ApiScopes;
+use App\Support\WebhookUrlValidator;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
@@ -26,6 +27,13 @@ class ApiApplicationsHubTest extends TestCase
             EnsureSellerPanel::class,
             ValidateCsrfToken::class,
         ]);
+        WebhookUrlValidator::setDnsResolver(static fn (string $host): array => ['93.184.216.34']);
+    }
+
+    protected function tearDown(): void
+    {
+        WebhookUrlValidator::setDnsResolver(null);
+        parent::tearDown();
     }
 
     private function seller(): User

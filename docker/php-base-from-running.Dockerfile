@@ -31,6 +31,7 @@ COPY --from=current /var/www/html /var/www/html
 COPY docker/entrypoint.sh /usr/local/bin/getfy-entrypoint
 COPY docker/php/uploads.ini /usr/local/etc/php/conf.d/99-uploads.ini
 COPY docker/php/opcache.ini /usr/local/etc/php/conf.d/90-opcache.ini
+COPY docker/php/security.ini /usr/local/etc/php/conf.d/91-security.ini
 
 RUN chmod +x /usr/local/bin/getfy-entrypoint \
     && rm -f bootstrap/cache/config.php \

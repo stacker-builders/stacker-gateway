@@ -123,6 +123,46 @@ return [
         'enabled' => filter_var(env('CHECKOUT_IFRAME_EMBED', true), FILTER_VALIDATE_BOOLEAN),
     ],
 
+    /*
+    | P2.2 / R2-19 — login (seller/platform/member/2FA). IP via TrustProxies.
+    | Redis (CACHE_STORE=redis) compartilha contadores entre réplicas.
+    */
+    'auth_security' => [
+        'rate_limits' => [
+            'login_per_minute_ip_email' => max(1, (int) env('AUTH_RATE_LOGIN_IP_EMAIL_PER_MINUTE', 5)),
+            'login_per_minute_ip' => max(1, (int) env('AUTH_RATE_LOGIN_IP_PER_MINUTE', 20)),
+            'login_per_hour_email' => max(1, (int) env('AUTH_RATE_LOGIN_EMAIL_PER_HOUR', 30)),
+        ],
+    ],
+
+    /*
+    | P2.4 / R2-17 · R3-22 — HTTP de saída para URLs de usuário (webhooks).
+    | Clientes de adquirentes / Evolution / Telegram / Meta NÃO usam este bloco.
+    */
+    'outbound_http' => [
+        'timeout' => max(1, (int) env('OUTBOUND_HTTP_TIMEOUT', 15)),
+        'connect_timeout' => max(1, (int) env('OUTBOUND_HTTP_CONNECT_TIMEOUT', 5)),
+        'max_body_bytes' => max(1024, (int) env('OUTBOUND_HTTP_MAX_BODY_BYTES', 65536)),
+    ],
+
+    /*
+    | P2.3 / R2-16 — antiabuso upload KYC (seller autenticado).
+    | RateLimiter nomeado kyc-upload + quotas de volume. Sem migration.
+    | Turnstile opcional: exige wiring de UI; default off (não substitui auth).
+    */
+    'kyc_security' => [
+        'rate_limits' => [
+            'upload_per_minute_user' => max(1, (int) env('KYC_RATE_UPLOAD_USER_PER_MINUTE', 6)),
+            'upload_per_hour_user' => max(1, (int) env('KYC_RATE_UPLOAD_USER_PER_HOUR', 15)),
+            'upload_per_day_user' => max(1, (int) env('KYC_RATE_UPLOAD_USER_PER_DAY', 40)),
+            'upload_per_minute_ip' => max(1, (int) env('KYC_RATE_UPLOAD_IP_PER_MINUTE', 12)),
+        ],
+        'max_uploads_per_day' => max(1, (int) env('KYC_QUOTA_UPLOADS_PER_DAY', 40)),
+        'max_replacements_per_kind_per_day' => max(1, (int) env('KYC_QUOTA_REPLACEMENTS_PER_KIND_PER_DAY', 8)),
+        /** Soma size_bytes de kyc_documents do subject (após limpeza de blobs supersedidos). */
+        'max_total_bytes_per_user' => max(1_048_576, (int) env('KYC_QUOTA_MAX_BYTES_PER_USER', 104_857_600)),
+    ],
+
     'checkout_security' => [
         'min_seconds_before_pay' => max(0, (int) env('CHECKOUT_MIN_SECONDS_BEFORE_PAY', 2)),
         'duplicate_pending_minutes' => max(1, (int) env('CHECKOUT_DUPLICATE_PENDING_MINUTES', 15)),
@@ -147,6 +187,9 @@ return [
             'track_per_minute' => max(1, (int) env('CHECKOUT_RATE_TRACK_PER_MINUTE', 30)),
             'coupon_per_minute' => max(1, (int) env('CHECKOUT_RATE_COUPON_PER_MINUTE', 20)),
             'shipping_quote_per_minute' => max(1, (int) env('CHECKOUT_RATE_SHIPPING_QUOTE_PER_MINUTE', 30)),
+            /** P2.2 / R2-31 — pixel ack/events (antes throttle:120,1). */
+            'pixel_per_minute_ip' => max(1, (int) env('CHECKOUT_RATE_PIXEL_IP_PER_MINUTE', 30)),
+            'pixel_per_minute_session' => max(1, (int) env('CHECKOUT_RATE_PIXEL_SESSION_PER_MINUTE', 60)),
         ],
     ],
 

@@ -5,15 +5,14 @@ namespace App\Jobs;
 use App\Models\ApiApplication;
 use App\Models\Order;
 use App\Services\OrderFeeBreakdownService;
+use App\Support\SafeOutboundHttp;
 use App\Support\WebhookCustomerPayload;
-use App\Support\WebhookUrlValidator;
 use InvalidArgumentException;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class SendApiApplicationWebhookJob implements ShouldQueue
@@ -43,18 +42,6 @@ class SendApiApplicationWebhookJob implements ShouldQueue
             return;
         }
 
-        try {
-            WebhookUrlValidator::assertAllowed((string) $app->webhook_url);
-        } catch (InvalidArgumentException $e) {
-            Log::warning('ApiApplication webhook URL blocked', [
-                'api_application_id' => $app->id,
-                'order_id' => $order->id,
-                'message' => $e->getMessage(),
-            ]);
-
-            return;
-        }
-
         $payload = [
             'event' => $this->eventName,
             'order_id' => $order->id,
@@ -80,11 +67,11 @@ class SendApiApplicationWebhookJob implements ShouldQueue
         }
 
         try {
-            $response = Http::timeout(15)
-                ->withOptions(['allow_redirects' => false])
-                ->withHeaders($headers)
-                ->withBody($body, 'application/json')
-                ->post($app->webhook_url);
+            $response = SafeOutboundHttp::post(
+                (string) $app->webhook_url,
+                (string) $body,
+                $headers,
+            );
 
             if (! $response->successful()) {
                 Log::warning('ApiApplication webhook non-2xx', [
@@ -93,11 +80,15 @@ class SendApiApplicationWebhookJob implements ShouldQueue
                     'status' => $response->status(),
                 ]);
             }
+        } catch (InvalidArgumentException $e) {
+            Log::warning('ApiApplication webhook URL blocked', [
+                'api_application_id' => $app->id,
+                'order_id' => $order->id,
+            ]);
         } catch (\Throwable $e) {
             Log::warning('ApiApplication webhook failed', [
                 'api_application_id' => $app->id,
                 'order_id' => $order->id,
-                'message' => $e->getMessage(),
             ]);
             throw $e;
         }

@@ -6,10 +6,24 @@ use App\Models\ApiApplication;
 use App\Models\ApiKey;
 use App\Models\User;
 use App\Support\ApiScopes;
+use App\Support\WebhookUrlValidator;
 use Tests\TestCase;
 
 class ApiWebhookProvisionTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // P2.4: assertAllowed resolve DNS — partner.example não existe na rede de CI.
+        WebhookUrlValidator::setDnsResolver(static fn (string $host): array => ['93.184.216.34']);
+    }
+
+    protected function tearDown(): void
+    {
+        WebhookUrlValidator::setDnsResolver(null);
+        parent::tearDown();
+    }
+
     /**
      * @return array{app: ApiApplication, public: string, secret: string}
      */

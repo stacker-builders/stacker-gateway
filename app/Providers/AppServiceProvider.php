@@ -101,10 +101,28 @@ class AppServiceProvider extends ServiceProvider
             \Illuminate\Support\Facades\Vite::useHotFile(storage_path('framework/vite.hot'));
         }
 
+        // P2.2 / R2-19: tetos por IP+e-mail, IP (spray) e e-mail/hora (credential stuffing distribuído).
+        // IP = Request::ip() após TrustProxies (TRUSTED_PROXIES / CF / Traefik). Sem proxy confiável, XFF não é honrado.
         RateLimiter::for('login', function (Request $request) {
+            $limitsCfg = config('getfy.auth_security.rate_limits', []);
+            $perIpEmail = max(1, (int) ($limitsCfg['login_per_minute_ip_email'] ?? 5));
+            $perIp = max(1, (int) ($limitsCfg['login_per_minute_ip'] ?? 20));
+            $perEmailHour = max(1, (int) ($limitsCfg['login_per_hour_email'] ?? 30));
+            $ip = (string) $request->ip();
             $email = strtolower(trim((string) $request->input('email', '')));
 
-            return Limit::perMinute(10)->by($request->ip().'|'.$email);
+            $limits = [
+                Limit::perMinute($perIp)->by('login:ip:'.$ip),
+            ];
+            if ($email !== '') {
+                $limits[] = Limit::perMinute($perIpEmail)->by('login:ip-email:'.$ip.'|'.$email);
+                $limits[] = Limit::perHour($perEmailHour)->by('login:email:'.$email);
+            } else {
+                // 2FA / fluxos sem e-mail no body: reforça teto por IP.
+                $limits[] = Limit::perMinute($perIpEmail)->by('login:ip-body:'.$ip);
+            }
+
+            return $limits;
         });
 
         RateLimiter::for('platform-pin-reset', function (Request $request) {
@@ -274,6 +292,59 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('checkout-thank-you', function (Request $request) {
             return Limit::perMinute(30)->by('checkout-thank-you:'.$request->ip());
+        });
+
+        // P2.2 / R2-31: pixel público (ack/events). Autorização continua em CheckoutPixelAccess.
+        RateLimiter::for('checkout-pixel', function (Request $request) {
+            $pixelLimits = config('getfy.checkout_security.rate_limits', []);
+            $perIp = max(1, (int) ($pixelLimits['pixel_per_minute_ip'] ?? 30));
+            $perSession = max(1, (int) ($pixelLimits['pixel_per_minute_session'] ?? 60));
+            $ip = (string) $request->ip();
+            $token = trim((string) (
+                $request->input('checkout_session_token')
+                ?? $request->input('session_token')
+                ?? ''
+            ));
+
+            $limits = [
+                Limit::perMinute($perIp)->by('checkout-pixel:ip:'.$ip),
+            ];
+            if ($token !== '' && strlen($token) >= 16) {
+                $limits[] = Limit::perMinute($perSession)->by('checkout-pixel:cst:'.hash('sha256', $token));
+            }
+
+            return $limits;
+        });
+
+        // P2.3 / R2-16: upload KYC autenticado — tetos por subject (tenant) + IP; não substitui auth/MIME.
+        RateLimiter::for('kyc-upload', function (Request $request) {
+            $limitsCfg = config('getfy.kyc_security.rate_limits', []);
+            $perUserMin = max(1, (int) ($limitsCfg['upload_per_minute_user'] ?? 6));
+            $perUserHour = max(1, (int) ($limitsCfg['upload_per_hour_user'] ?? 15));
+            $perUserDay = max(1, (int) ($limitsCfg['upload_per_day_user'] ?? 40));
+            $perIp = max(1, (int) ($limitsCfg['upload_per_minute_ip'] ?? 12));
+            $ip = (string) $request->ip();
+
+            $user = $request->user();
+            $subjectId = null;
+            if ($user !== null && method_exists($user, 'kycSubjectUser')) {
+                try {
+                    $subjectId = $user->kycSubjectUser()->id;
+                } catch (\Throwable) {
+                    $subjectId = $user->id;
+                }
+            } elseif ($user !== null) {
+                $subjectId = $user->id;
+            }
+
+            $identity = $subjectId !== null ? 'user:'.$subjectId : 'ip:'.$ip;
+
+            return [
+                Limit::perMinute($perIp)->by('kyc-upload:ip:'.$ip),
+                Limit::perMinute($perUserMin)->by('kyc-upload:min:'.$identity),
+                Limit::perHour($perUserHour)->by('kyc-upload:hour:'.$identity),
+                Limit::perDay($perUserDay)->by('kyc-upload:day:'.$identity),
+            ];
         });
 
         Queue::after(function (): void {

@@ -13,6 +13,7 @@ use App\Support\DiditKycSettings;
 use App\Support\KycRequiredDocuments;
 use App\Support\KycRequirementSettings;
 use App\Support\KycUpload;
+use App\Support\KycUploadQuota;
 use App\Support\PjConversion;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -210,7 +211,8 @@ class SellerKycController extends Controller
         $baseDir = 'kyc/'.$subject->id;
 
         try {
-            $this->supersedeActiveKind($subject, $kind);
+            KycUploadQuota::assertCanStore($subject, $kind, (int) $file->getSize());
+            KycUploadQuota::supersedeActiveKind($subject, $kind);
             $this->storeFile($subject, $file, $kind, $disk, $baseDir);
         } catch (ValidationException $e) {
             throw $e;
@@ -319,8 +321,10 @@ class SellerKycController extends Controller
 
         try {
             foreach ($requiredKinds as $kind) {
-                $this->supersedeActiveKind($subject, $kind);
-                $this->storeFile($subject, $request->file($kind), $kind, $disk, $baseDir);
+                $file = $request->file($kind);
+                KycUploadQuota::assertCanStore($subject, $kind, (int) $file->getSize());
+                KycUploadQuota::supersedeActiveKind($subject, $kind);
+                $this->storeFile($subject, $file, $kind, $disk, $baseDir);
             }
         } catch (ValidationException $e) {
             throw $e;
@@ -652,18 +656,6 @@ class SellerKycController extends Controller
                 ]);
             }
         }
-    }
-
-    private function supersedeActiveKind(User $subject, string $kind): void
-    {
-        KycDocument::query()
-            ->where('user_id', $subject->id)
-            ->where('kind', $kind)
-            ->active()
-            ->get()
-            ->each(function (KycDocument $old) {
-                $old->forceFill(['superseded_at' => now()])->save();
-            });
     }
 
     private function storeFile(User $subject, \Illuminate\Http\UploadedFile $file, string $kind, \Illuminate\Contracts\Filesystem\Filesystem $disk, string $baseDir): void

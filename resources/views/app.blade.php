@@ -54,7 +54,7 @@
     @elseif(is_file(public_path('icons/icon-512x512.png')))
     <link rel="apple-touch-icon" href="{{ $wlWithVersion(url('/icons/icon-512x512.png')) }}">
     @endif
-    <script>
+    <script @if(!empty($cspNonce)) nonce="{{ $cspNonce }}" @endif>
         (function(){var e=null;window.addEventListener('beforeinstallprompt',function(t){t.preventDefault();e=t;window.__pwaInstallPrompt=e;},{capture:true});Object.defineProperty(window,'__pwaInstallPrompt',{get:function(){return e;},set:function(t){e=t;}});})();
     </script>
     @endunless

@@ -61,6 +61,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->web(prepend: [
+            \App\Http\Middleware\AssignCspNonce::class,
             \App\Http\Middleware\ForceLocalCanonicalHost::class,
             \App\Http\Middleware\ForceHttpsWhenForwardedProto::class,
             \App\Http\Middleware\EnsureDockerSetup::class,
@@ -132,18 +133,23 @@ return Application::configure(basePath: dirname(__DIR__))
             return null;
         });
 
+        // P2.2 / R2-19·R2-31: preservar HTTP 429 (não mascarar como 302) + Retry-After.
         $exceptions->render(function (ThrottleRequestsException $e, Request $request) {
             $message = 'Muitas tentativas. Aguarde alguns minutos e tente novamente.';
+            $headers = method_exists($e, 'getHeaders') ? $e->getHeaders() : [];
 
-            if ($request->header('X-Inertia')) {
-                return redirect()->back()->with('error', $message);
+            if ($request->expectsJson()
+                || $request->header('X-Inertia')
+                || $request->is('api/*')
+                || $request->is('checkout/pixel/*')
+                || $request->is('kyc', 'kyc/*')
+                || $request->is('login', 'login/*', 'plataforma/login', 'plataforma/login/*')
+                || $request->is('m/*/login', 'm/*/login/*', 'cadastro', 'cadastro/*')
+            ) {
+                return response()->json(['message' => $message], 429, $headers);
             }
 
-            if ($request->expectsJson()) {
-                return response()->json(['message' => $message], 429);
-            }
-
-            return redirect()->back()->with('error', $message);
+            return response($message, 429, $headers);
         });
 
         $exceptions->render(function (TokenMismatchException $e, Request $request) {

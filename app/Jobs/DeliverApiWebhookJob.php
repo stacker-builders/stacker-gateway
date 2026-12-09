@@ -3,13 +3,12 @@
 namespace App\Jobs;
 
 use App\Models\ApiWebhookDelivery;
-use App\Support\WebhookUrlValidator;
+use App\Support\SafeOutboundHttp;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -40,15 +39,6 @@ class DeliverApiWebhookJob implements ShouldQueue
             return;
         }
 
-        try {
-            WebhookUrlValidator::assertAllowed((string) $delivery->url);
-        } catch (InvalidArgumentException $e) {
-            Log::warning('DeliverApiWebhookJob URL blocked', ['delivery_id' => $delivery->id]);
-            $delivery->update(['status' => ApiWebhookDelivery::STATUS_FAILED]);
-
-            return;
-        }
-
         $payload = $delivery->payload;
         $payload['event_id'] = $delivery->event_id;
 
@@ -65,11 +55,11 @@ class DeliverApiWebhookJob implements ShouldQueue
         $attempt = (int) $delivery->attempt + 1;
 
         try {
-            $response = Http::timeout(15)
-                ->withOptions(['allow_redirects' => false])
-                ->withHeaders($headers)
-                ->withBody($body, 'application/json')
-                ->post($delivery->url);
+            $response = SafeOutboundHttp::post(
+                (string) $delivery->url,
+                (string) $body,
+                $headers,
+            );
 
             $delivery->update([
                 'attempt' => $attempt,
@@ -91,14 +81,18 @@ class DeliverApiWebhookJob implements ShouldQueue
                 'delivery_id' => $delivery->id,
                 'status' => $response->status(),
             ]);
+        } catch (InvalidArgumentException $e) {
+            Log::warning('DeliverApiWebhookJob URL blocked', ['delivery_id' => $delivery->id]);
+            $delivery->update(['status' => ApiWebhookDelivery::STATUS_FAILED]);
+
+            return;
         } catch (\Throwable $e) {
             $delivery->update([
                 'attempt' => $attempt,
-                'last_response_body' => Str::limit($e->getMessage(), 2000),
+                'last_response_body' => Str::limit('transport error', 2000),
             ]);
             Log::warning('DeliverApiWebhookJob transport error', [
                 'delivery_id' => $delivery->id,
-                'message' => $e->getMessage(),
             ]);
         }
 
