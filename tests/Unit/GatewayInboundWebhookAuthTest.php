@@ -95,6 +95,48 @@ class GatewayInboundWebhookAuthTest extends TestCase
         $this->assertTrue(GatewayInboundWebhookAuth::verifyHmacSha256Body($request, 'pushinpay', 1, 'X-Webhook-Signature'));
     }
 
+    public function test_pushinpay_accepts_panel_header_value(): void
+    {
+        $credential = GatewayCredential::create([
+            'tenant_id' => null,
+            'gateway_slug' => 'pushinpay',
+            'credentials' => '',
+            'is_connected' => true,
+        ]);
+        $credential->setEncryptedCredentials([
+            'webhook_secret' => 'segredo-do-painel',
+            'webhook_header_name' => 'X-Pushinpay-Token',
+        ]);
+        $credential->save();
+
+        $request = Request::create(
+            '/webhooks/gateways/pushinpay',
+            'POST',
+            [],
+            [],
+            [],
+            ['HTTP_X-Pushinpay-Token' => 'segredo-do-painel'],
+            '{"id":"tx_2","status":"paid"}'
+        );
+
+        $this->assertTrue(GatewayInboundWebhookAuth::verifyPushinPay($request, 1));
+    }
+
+    public function test_pushinpay_rejects_webhook_without_secret(): void
+    {
+        $request = Request::create(
+            '/webhooks/gateways/pushinpay',
+            'POST',
+            [],
+            [],
+            [],
+            [],
+            '{"id":"tx_3","status":"paid"}'
+        );
+
+        $this->assertFalse(GatewayInboundWebhookAuth::verifyPushinPay($request, 1));
+    }
+
     public function test_woovi_accepts_authorization_header_matching_webhook_secret(): void
     {
         $secret = 'woovi-authorization-token';

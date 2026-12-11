@@ -7,6 +7,7 @@ use App\Gateways\Cielo\CieloDriver;
 use App\Gateways\GatewayRegistry;
 use App\Gateways\Versell\VersellDriver;
 use App\Gateways\Okto\OktoDriver;
+use App\Gateways\PushinPay\PushinPayDriver;
 use App\Gateways\Xflow\XflowDriver;
 use App\Models\Order;
 use App\Support\CajuPayPaymentId;
@@ -51,6 +52,7 @@ class OrderRefundGatewayBridge
             'cielo' => $this->tryCieloRefund($driver, $order, $credentials),
             'xflow' => $this->tryXflowRefund($driver, $order, $credentials),
             'okto' => $this->tryOktoRefund($driver, $order, $credentials),
+            'pushinpay' => $this->tryPushinPayRefund($driver, $order, $credentials),
             default => ['status' => 'skipped', 'note' => 'Estorno automático não implementado para este gateway; conclua no adquirente se necessário.'],
         };
     }
@@ -199,6 +201,31 @@ class OrderRefundGatewayBridge
      * @param  array<string, mixed>  $credentials
      * @return array{status: string, note: ?string, error_code?: string}
      */
+    private function tryPushinPayRefund(object $driver, Order $order, array $credentials): array
+    {
+        if (! $driver instanceof PushinPayDriver) {
+            return ['status' => 'skipped', 'note' => 'Driver Pushin Pay indisponível para reembolso.'];
+        }
+
+        $chargeId = is_string($order->gateway_id) ? trim($order->gateway_id) : '';
+        if ($chargeId === '') {
+            return ['status' => 'skipped', 'note' => 'Sem ID de cobrança Pushin Pay no pedido.'];
+        }
+
+        try {
+            $result = $driver->refundTransaction(
+                $credentials,
+                $chargeId,
+                (float) $order->amount,
+                (string) $order->id
+            );
+
+            return $this->mapDriverRefundResult($order, $result, 'pushinpay');
+        } catch (\Throwable $e) {
+            return $this->mapRefundException($order, 'pushinpay', $e);
+        }
+    }
+
     private function tryCieloRefund(object $driver, Order $order, array $credentials): array
     {
         if (! $driver instanceof CieloDriver) {

@@ -11,6 +11,7 @@ use App\Gateways\Stripe\StripeDriver;
 use App\Gateways\Woovi\WooviDriver;
 use App\Gateways\Xflow\XflowDriver;
 use App\Gateways\Okto\OktoDriver;
+use App\Gateways\PushinPay\PushinPayDriver;
 use App\Gateways\Xpag\XpagDriver;
 use App\Gateways\Versell\VersellCredentials;
 use App\Models\CajuPayAccount;
@@ -30,7 +31,7 @@ class AcquirerWalletBalanceService
     private const CACHE_TTL_SECONDS = 45;
 
     /** @var list<string> */
-    private const BALANCE_SLUGS = ['cajupay', 'efi', 'woovi', 'mercadopago', 'asaas', 'stripe', 'versell', 'xflow', 'okto', 'xpag'];
+    private const BALANCE_SLUGS = ['cajupay', 'efi', 'woovi', 'mercadopago', 'asaas', 'stripe', 'versell', 'xflow', 'okto', 'xpag', 'pushinpay'];
 
     /**
      * @return list<array{
@@ -243,6 +244,7 @@ class AcquirerWalletBalanceService
             'okto' => trim((string) ($credentials['access_token'] ?? '')) !== '',
             'xpag' => trim((string) ($credentials['client_id'] ?? '')) !== ''
                 && trim((string) ($credentials['client_secret'] ?? '')) !== '',
+            'pushinpay' => trim((string) ($credentials['api_token'] ?? $credentials['api_key'] ?? '')) !== '',
             default => true,
         };
     }
@@ -273,6 +275,7 @@ class AcquirerWalletBalanceService
             'xflow' => $this->fetchXflow($credentials),
             'okto' => $this->fetchOkto($credentials),
             'xpag' => $this->fetchXpag($credentials),
+            'pushinpay' => $this->fetchPushinPay($credentials),
             default => throw new \RuntimeException('Adquirente sem consulta de saldo.'),
         };
     }
@@ -411,6 +414,30 @@ class AcquirerWalletBalanceService
         $payload = app(XpagDriver::class)->fetchAccountBalance($credentials);
 
         return $this->parseXpagAvailable($payload);
+    }
+
+    /**
+     * @param  array<string, mixed>  $credentials
+     */
+    private function fetchPushinPay(array $credentials): float
+    {
+        $payload = app(PushinPayDriver::class)->fetchAccountBalance($credentials);
+
+        return $this->parsePushinPayAvailable($payload);
+    }
+
+    /**
+     * GET /api/balance devolve amount e blocked_balance em centavos.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public function parsePushinPayAvailable(array $payload): float
+    {
+        if (! is_numeric($payload['amount'] ?? null)) {
+            throw new \RuntimeException('Pushin Pay: saldo disponível não encontrado na resposta.');
+        }
+
+        return round(((float) $payload['amount']) / 100, 2);
     }
 
     /**

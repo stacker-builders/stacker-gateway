@@ -256,8 +256,9 @@ return [
             'driver' => \App\Gateways\PushinPay\PushinPayDriver::class,
             'credential_keys' => [
                 ['key' => 'api_token', 'label' => 'API Token', 'type' => 'password'],
-                // NEW-14: obrigatório para autenticar webhooks (fail-closed sem secret).
-                ['key' => 'webhook_secret', 'label' => 'Webhook Secret (HMAC SHA-256 — headers X-Webhook-Signature / X-Signature)', 'type' => 'password'],
+                // NEW-14: obrigatório. HMAC do corpo ou o valor do header cadastrado no painel PushinPay.
+                ['key' => 'webhook_header_name', 'label' => 'Nome do header do webhook (opcional — o mesmo cadastrado no painel PushinPay)', 'type' => 'text', 'optional' => true],
+                ['key' => 'webhook_secret', 'label' => 'Webhook Secret (HMAC ou o valor do header do painel)', 'type' => 'password'],
                 ['key' => 'sandbox', 'label' => 'Usar ambiente de homologação (sandbox)', 'type' => 'boolean'],
                 ['key' => 'pushinpay_admin_fee_pix_brl', 'label' => 'Taxa PIX paga à Pushin Pay (R$ fixo)', 'type' => 'text', 'optional' => true],
                 ['key' => 'pushinpay_admin_fee_pix_percent', 'label' => 'Taxa PIX paga à Pushin Pay (% entrada)', 'type' => 'text', 'optional' => true],

@@ -437,6 +437,49 @@ final class GatewayInboundWebhookAuth
         return abs(time() - $value) <= $tolerance;
     }
 
+    /**
+     * PushinPay: HMAC do corpo ou o header cadastrado no painel.
+     * Sem webhook_secret a verificação falha (fail-closed).
+     */
+    public static function verifyPushinPay(Request $request, ?int $tenantId): bool
+    {
+        $secret = self::webhookSecret('pushinpay', $tenantId);
+        if ($secret === null) {
+            Log::warning('GatewayInboundWebhookAuth: pushinpay webhook_secret não configurado', [
+                'tenant_id' => $tenantId,
+            ]);
+
+            return false;
+        }
+
+        if (self::verifyHmacSha256Body($request, 'pushinpay', $tenantId, 'X-Webhook-Signature', 'X-Signature')) {
+            return true;
+        }
+
+        $headerName = self::credentialValue('pushinpay', $tenantId, 'webhook_header_name');
+        if ($headerName === null) {
+            return false;
+        }
+        $given = $request->header($headerName);
+
+        return is_string($given) && hash_equals($secret, trim($given));
+    }
+
+    private static function credentialValue(string $gatewaySlug, ?int $tenantId, string $key): ?string
+    {
+        $credential = GatewayCredential::resolveForPayment($tenantId, $gatewaySlug);
+        if (! $credential) {
+            return null;
+        }
+        $credentials = $credential->getDecryptedCredentials();
+        $value = $credentials[$key] ?? null;
+        if (! is_string($value) || trim($value) === '') {
+            return null;
+        }
+
+        return trim($value);
+    }
+
     public static function webhookSecret(string $gatewaySlug, ?int $tenantId): ?string
     {
         $credential = GatewayCredential::resolveForPayment($tenantId, $gatewaySlug);
