@@ -111,7 +111,11 @@ function onPageHideBeacon() {
     });
 }
 
+let orderStatusInFlight = false;
+
 async function checkOrderStatus() {
+    if (orderStatusInFlight) return { status: status.value || 'pending' };
+    orderStatusInFlight = true;
     try {
         const { data } = await axios.get('/checkout/order-status', { params: { token: props.token } });
         if (data.status === 'completed') {
@@ -125,6 +129,8 @@ async function checkOrderStatus() {
         return data;
     } catch {
         return { status: 'pending' };
+    } finally {
+        orderStatusInFlight = false;
     }
 }
 
