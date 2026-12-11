@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Responses\ThrottleLimitResponse;
+use App\Support\TrustedProxyResolver;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
@@ -20,14 +22,15 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $trustedProxies = env('TRUSTED_PROXIES');
-        $proxyList = is_string($trustedProxies) && trim($trustedProxies) !== ''
-            ? array_map('trim', explode(',', trim($trustedProxies)))
-            : (env('APP_ENV', 'production') === 'local' ? '*' : null);
         $middleware->trustProxies(
-            at: $proxyList,
+            at: TrustedProxyResolver::resolve(
+                is_string(env('TRUSTED_PROXIES')) ? env('TRUSTED_PROXIES') : null,
+                is_string(env('APP_ENV')) ? env('APP_ENV') : null
+            ),
             headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_HOST | Request::HEADER_X_FORWARDED_PORT | Request::HEADER_X_FORWARDED_PROTO | Request::HEADER_X_FORWARDED_PREFIX | Request::HEADER_X_FORWARDED_AWS_ELB
         );
+        // Depois do TrustProxies: só então o peer do Caddy (faixa Cloudflare) pode virar o IP do visitante.
+        $middleware->append(\App\Http\Middleware\ResolveCloudflareClientIp::class);
 
         // Convites: painel da plataforma exige login em /plataforma/login
         $middleware->redirectGuestsTo(function (\Illuminate\Http\Request $request) {
@@ -136,23 +139,9 @@ return Application::configure(basePath: dirname(__DIR__))
             return null;
         });
 
-        // P2.2 / R2-19·R2-31: preservar HTTP 429 (não mascarar como 302) + Retry-After.
+        // P2.2 / R2-19·R2-31: preservar HTTP 429 e Retry-After. Inertia recebe página, API continua JSON.
         $exceptions->render(function (ThrottleRequestsException $e, Request $request) {
-            $message = 'Muitas tentativas. Aguarde alguns minutos e tente novamente.';
-            $headers = method_exists($e, 'getHeaders') ? $e->getHeaders() : [];
-
-            if ($request->expectsJson()
-                || $request->header('X-Inertia')
-                || $request->is('api/*')
-                || $request->is('checkout/pixel/*')
-                || $request->is('kyc', 'kyc/*')
-                || $request->is('login', 'login/*', 'plataforma/login', 'plataforma/login/*')
-                || $request->is('m/*/login', 'm/*/login/*', 'cadastro', 'cadastro/*')
-            ) {
-                return response()->json(['message' => $message], 429, $headers);
-            }
-
-            return response($message, 429, $headers);
+            return ThrottleLimitResponse::make($e, $request);
         });
 
         $exceptions->render(function (TokenMismatchException $e, Request $request) {

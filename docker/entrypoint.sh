@@ -244,7 +244,9 @@ $vars = [
     "REDIS_HOST" => getenv("REDIS_HOST") ?: "redis",
     "REDIS_PORT" => getenv("REDIS_PORT") ?: "6379",
     "REDIS_PASSWORD" => getenv("REDIS_PASSWORD") ?: "null",
-    "TRUSTED_PROXIES" => getenv("TRUSTED_PROXIES") ?: ($setupDone ? "*" : null),
+    // Não usar "*": o bootstrap antigo virava ['*'] e o Laravel deixava de confiar no proxy
+    // (todos os visitantes caíam no IP do Caddy). Redes privadas = hop do reverse proxy.
+    "TRUSTED_PROXIES" => getenv("TRUSTED_PROXIES") ?: ($setupDone ? "127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7,fe80::/10" : null),
 ];
 // Entre containers: postgres escuta em 5432 (5433 é só publish no host).
 if (($vars["DB_HOST"] ?? "") === "postgres" && (string) ($vars["DB_PORT"] ?? "") !== "5432") {

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Responses\ThrottleLimitResponse;
 use App\Models\CheckoutSession;
 use App\Models\Setting;
 use App\Models\User;
@@ -88,19 +89,28 @@ class CheckoutSecurityTest extends TestCase
         );
     }
 
-    public function test_pix_rate_limit_returns_429_on_fourth_attempt(): void
+    public function test_pix_rate_limit_returns_429_json_after_configured_limit(): void
     {
         User::factory()->create(['role' => User::ROLE_INFOPRODUTOR, 'tenant_id' => 1]);
         $product = $this->createTestProduct();
         $session = $this->createSessionForProduct($product);
         $payload = $this->checkoutPayload($session);
 
-        $this->postJson('/checkout', $payload)->assertStatus(422);
-        $this->postJson('/checkout', $payload)->assertStatus(422);
-        $this->postJson('/checkout', $payload)->assertStatus(422);
+        $limits = config('getfy.checkout_security.rate_limits');
+        $allowed = min(
+            (int) ($limits['pix_per_minute'] ?? 5),
+            (int) ($limits['pix_email_per_ten_minutes'] ?? 5),
+        );
 
-        $fourth = $this->postJson('/checkout', $payload);
-        $fourth->assertStatus(429);
+        for ($attempt = 0; $attempt < $allowed; $attempt++) {
+            $this->postJson('/checkout', $payload)->assertStatus(422);
+        }
+
+        $blocked = $this->postJson('/checkout', $payload);
+        $blocked->assertStatus(429);
+        $blocked->assertExactJson(['message' => ThrottleLimitResponse::MESSAGE]);
+        $blocked->assertHeaderMissing('X-Inertia');
+        $this->assertNotSame('', (string) $blocked->headers->get('Retry-After'));
     }
 
     public function test_turnstile_required_when_enabled_for_pix(): void

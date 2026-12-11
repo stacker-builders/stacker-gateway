@@ -50,15 +50,52 @@ router.on('before', (event) => {
 });
 
 router.on('invalid', (event) => {
-    if (event.detail.response?.status === 419) {
+    const status = event.detail.response?.status;
+    if (status === 419) {
         event.preventDefault();
         // Hard navigate para login com ?expired=1 (token fresco) — sem reload silencioso
         window.location.href = resolveLoginPathForExpiredSession(
             window.location.pathname,
             window.location.search,
         );
+        return;
+    }
+
+    if (status === 429) {
+        event.preventDefault();
+        const data = event.detail.response?.data;
+        const message = data && typeof data === 'object' && typeof data.message === 'string' && data.message.trim() !== ''
+            ? data.message
+            : 'Muitas tentativas. Aguarde alguns minutos e tente novamente.';
+        showRateLimitNotice(message);
     }
 });
+
+function showRateLimitNotice(message) {
+    if (typeof document === 'undefined') return;
+    const existing = document.getElementById('rate-limit-notice');
+    if (existing) existing.remove();
+    const notice = document.createElement('div');
+    notice.id = 'rate-limit-notice';
+    notice.setAttribute('role', 'alert');
+    notice.textContent = message;
+    notice.style.cssText = [
+        'position:fixed',
+        'right:16px',
+        'bottom:16px',
+        'z-index:100002',
+        'max-width:24rem',
+        'padding:14px 16px',
+        'border-radius:12px',
+        'background:#fff',
+        'color:#7f1d1d',
+        'border:1px solid #fecaca',
+        'box-shadow:0 10px 30px rgba(0,0,0,.12)',
+        'font:500 14px/1.4 system-ui,sans-serif',
+    ].join(';');
+    document.body.appendChild(notice);
+    window.setTimeout(() => notice.remove(), 6000);
+}
 
 // Sincroniza a meta csrf-token com o token da página atual (evita 419 em gateways e outras requisições axios)
 const CsrfSync = {
