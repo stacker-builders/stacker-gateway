@@ -62,3 +62,8 @@ Docs Gateways
 *.dump
 *.backup
 /loot/
+/phpunit.p0-audit-pg.xml
+/phpunit.p03-pg.xml
+/phpunit.p04-pg.xml
+/phpunit.p05-pg.xml
+/phpunit.p33-rls-pg.xml

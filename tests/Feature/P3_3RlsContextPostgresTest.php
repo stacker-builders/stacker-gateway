@@ -11,7 +11,7 @@ use Tests\TestCase;
 
 /**
  * P3.3 — integração Laravel ↔ lab RLS (getfy_app).
- * phpunit.p33-rls-pg.xml | DB stacker_p32_rls_lab
+ * Roda só com P3_3_RLS_PG=1, contra o Postgres de laboratório.
  */
 class P3_3RlsContextPostgresTest extends TestCase
 {
@@ -26,7 +26,7 @@ class P3_3RlsContextPostgresTest extends TestCase
         parent::setUp();
 
         if (! env('P3_3_RLS_PG')) {
-            $this->markTestSkipped('Defina P3_3_RLS_PG=1 (phpunit.p33-rls-pg.xml).');
+            $this->markTestSkipped('Defina P3_3_RLS_PG=1 para rodar no Postgres de laboratório.');
         }
 
         // Força conexão do lab (hardcoded — .env do homolog não deve vazar para o piloto).
