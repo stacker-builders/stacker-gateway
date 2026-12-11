@@ -335,8 +335,6 @@ return [
             'slug' => 'linaopenx',
             'name' => 'Lina OpenX',
             'image' => 'images/gateways/lina.jpg',
-            /** Sem o plugin `linaopenx` instalado/ativo: card no Financeiro + modal; config e checkout bloqueados. */
-            'requires_plugin' => 'linaopenx',
             'methods' => ['open_finance', 'pix_auto'],
             'scope' => 'national',
             'country' => 'br',
