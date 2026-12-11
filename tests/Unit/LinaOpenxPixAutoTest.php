@@ -217,7 +217,7 @@ class LinaOpenxPixAutoTest extends TestCase
         });
     }
 
-    public function test_start_consent_requires_plugin(): void
+    public function test_start_consent_without_credentials_is_not_blocked_by_plugin(): void
     {
         if (! Schema::hasTable('orders')) {
             $this->markTestSkipped('orders');
@@ -244,7 +244,7 @@ class LinaOpenxPixAutoTest extends TestCase
         ]);
 
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('plugin');
+        $this->expectExceptionMessage('não configurada');
         app(LinaOpenxPixAutoService::class)->startConsentForOrder($order, [
             'name' => 'Cliente',
             'email' => 'a@b.com',

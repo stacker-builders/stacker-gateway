@@ -6,8 +6,8 @@ use App\Gateways\GatewayRegistry;
 use App\Plugins\PluginRegistry;
 
 /**
- * Adquirentes que exigem plugin instalado e ativo (ex.: Lina como módulo vendável).
- * Continuam listados no Financeiro, mas configuração e pagamento só liberam com o plugin.
+ * Adquirentes que declaram requires_plugin só liberam configuração e pagamento
+ * com esse plugin instalado e ativo. Sem a chave, o adquirente fica liberado.
  */
 class GatewayPluginRequirement
 {
