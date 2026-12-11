@@ -15,6 +15,7 @@ use App\Events\PixGenerated;
 use App\Events\SubscriptionCancelled;
 use App\Listeners\CademiEventSubscriber;
 use App\Listeners\CancelAsaasPixAutoOnSubscriptionCancelled;
+use App\Listeners\CancelPushinPayPixAutoOnSubscriptionCancelled;
 use App\Listeners\CancelLinaOpenxPixAutoOnSubscriptionCancelled;
 use App\Listeners\CancelVersellPixAutoOnSubscriptionCancelled;
 use App\Listeners\CreditTenantWalletOnOrderCompleted;
@@ -390,6 +391,7 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(SubscriptionCancelled::class, CancelVersellPixAutoOnSubscriptionCancelled::class);
         Event::listen(SubscriptionCancelled::class, CancelLinaOpenxPixAutoOnSubscriptionCancelled::class);
         Event::listen(SubscriptionCancelled::class, CancelAsaasPixAutoOnSubscriptionCancelled::class);
+        Event::listen(SubscriptionCancelled::class, CancelPushinPayPixAutoOnSubscriptionCancelled::class);
         Event::subscribe(WebhookEventSubscriber::class);
         Event::subscribe(SendApiApplicationWebhookListener::class);
         // Métricas antes de UTMify/Meta: falha sync em integração não pode impedir payment_approved.

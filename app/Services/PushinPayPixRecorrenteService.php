@@ -32,22 +32,35 @@ class PushinPayPixRecorrenteService
     }
 
     /**
-     * Mapeia intervalo do plano para frequency da API.
-     * Pushin Pay aceita apenas 2, 3 ou 4 (ex.: 2 = mensal, 3 = trimestral, 4 = anual).
-     *
-     * @return int
+     * Mapeia o intervalo do plano para frequency da API.
+     * 1 semanal, 2 mensal, 3 semestral, 4 anual, 6 trimestral.
      */
     public static function intervalToFrequency(string $interval): int
     {
         return match ($interval) {
-            SubscriptionPlan::INTERVAL_WEEKLY => 2,
+            SubscriptionPlan::INTERVAL_WEEKLY => 1,
             SubscriptionPlan::INTERVAL_MONTHLY => 2,
-            SubscriptionPlan::INTERVAL_QUARTERLY => 3,
-            SubscriptionPlan::INTERVAL_SEMI_ANNUAL => 4,
+            SubscriptionPlan::INTERVAL_QUARTERLY => 6,
+            SubscriptionPlan::INTERVAL_SEMI_ANNUAL => 3,
             SubscriptionPlan::INTERVAL_ANNUAL => 4,
-            SubscriptionPlan::INTERVAL_LIFETIME => 4,
+            SubscriptionPlan::INTERVAL_LIFETIME => throw new \InvalidArgumentException(
+                'Pushin Pay não tem PIX recorrente vitalício. Use um plano com período.'
+            ),
             default => 2,
         };
+    }
+
+    public static function phoneForApi(string $phone): ?string
+    {
+        $digits = preg_replace('/\D+/', '', $phone) ?? '';
+        if (str_starts_with($digits, '55') && strlen($digits) >= 12) {
+            return '+'.$digits;
+        }
+        if (strlen($digits) >= 10 && strlen($digits) <= 11) {
+            return '+55'.$digits;
+        }
+
+        return null;
     }
 
     /**
@@ -70,7 +83,7 @@ class PushinPayPixRecorrenteService
         }
         $valueCentavos = (int) round($amount * 100);
         if ($valueCentavos < 50) {
-            $valueCentavos = 50;
+            throw new \RuntimeException('Pushin Pay: o valor mínimo do PIX é R$ 0,50.');
         }
         $email = trim($consumer['email'] ?? '');
         if ($email === '' || ! str_contains($email, '@')) {
@@ -83,12 +96,15 @@ class PushinPayPixRecorrenteService
         $customer = [
             'name' => mb_substr(trim($consumer['name'] ?? '') ?: 'Cliente', 0, 100),
             'email' => $email,
-            'phoneNumber' => '+5511999999999',
             'document' => [
                 'type' => strlen($document) === 11 ? 'CPF' : 'CNPJ',
                 'number' => $document,
             ],
         ];
+        $phone = self::phoneForApi((string) ($consumer['phone'] ?? ''));
+        if ($phone !== null) {
+            $customer['phoneNumber'] = $phone;
+        }
         $commentText = $comment ?: $name;
         $commentText = mb_substr((string) $commentText, 0, 30);
         $nameText = mb_substr((string) $name, 0, 50);
@@ -168,5 +184,27 @@ class PushinPayPixRecorrenteService
             'copy_paste' => $data['qr_code'] ?? null,
             'subscription_id' => $subscriptionId !== null ? (string) $subscriptionId : '',
         ];
+    }
+
+    public function cancelSubscription(string $subscriptionId): void
+    {
+        $token = trim($this->credentials['api_token'] ?? '');
+        if ($token === '') {
+            $token = trim((string) ($this->credentials['api_key'] ?? ''));
+        }
+        $subscriptionId = trim($subscriptionId);
+        if ($token === '' || $subscriptionId === '') {
+            return;
+        }
+
+        $response = Http::withToken($token)
+            ->acceptJson()
+            ->asJson()
+            ->timeout(20)
+            ->delete($this->baseUrl.'/pix/cashIn/subscription/'.rawurlencode($subscriptionId).'/cancel');
+
+        if (! $response->successful()) {
+            throw new \RuntimeException('Pushin Pay: não foi possível cancelar a assinatura (HTTP '.$response->status().').');
+        }
     }
 }
