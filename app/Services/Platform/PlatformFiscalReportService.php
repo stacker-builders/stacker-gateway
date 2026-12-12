@@ -17,8 +17,8 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Relatório Fiscal: receita de taxas da plataforma por competência do ledger.
  *
- * Fonte única para cards, tabela, exportação e futuro detalhe por infoprodutor
- * (`originalSaleFeeLinesQuery` / `retainedWithdrawalFeeQuery`).
+ * Fonte única para cards, tabela, exportação e o ganho em taxas no detalhe do infoprodutor
+ * (`originalSaleFeeLinesQuery` / `retainedWithdrawalFeeQuery` / `lifetimeFeesForTenant`).
  */
 class PlatformFiscalReportService
 {
@@ -29,21 +29,7 @@ class PlatformFiscalReportService
      */
     public function originalSaleFeeLinesQuery(string $start, string $end, ?int $tenantId = null): Builder
     {
-        $query = WalletTransaction::query()
-            ->where(function (Builder $q) {
-                $q->where('type', WalletTransaction::TYPE_CREDIT_SALE_PENDING)
-                    ->orWhere(function (Builder $inner) {
-                        $inner->where('type', WalletTransaction::TYPE_CREDIT_SALE)
-                            ->whereRaw(SqlDialect::jsonKeyMissingOrEmpty('meta', 'from_pending_wallet_transaction_id'));
-                    });
-            })
-            ->whereBetween('created_at', [$start, $end]);
-
-        if ($tenantId !== null && $tenantId > 0) {
-            $query->where('tenant_id', $tenantId);
-        }
-
-        return $query;
+        return $this->saleFeeLines($tenantId)->whereBetween('created_at', [$start, $end]);
     }
 
     /**
@@ -53,13 +39,83 @@ class PlatformFiscalReportService
      */
     public function retainedWithdrawalFeeQuery(string $start, string $end, ?int $tenantId = null): Builder
     {
+        return $this->retainedWithdrawalFees($tenantId)->whereBetween('created_at', [$start, $end]);
+    }
+
+    /**
+     * Ganho da plataforma em taxas deste infoprodutor, desde o início (sem filtro de período).
+     *
+     * Entradas: taxa retida no crédito original da venda (pendente ou venda direta), sem
+     * contar de novo a liberação que só copia a mesma taxa.
+     * Saques: taxa ainda retida em saque pendente, em processamento ou pago.
+     *
+     * @return array{
+     *     entry_fees: float,
+     *     withdrawal_fees: float,
+     *     total_fees: float,
+     *     sales_count: int,
+     *     withdrawals_count: int
+     * }
+     */
+    public function lifetimeFeesForTenant(int $tenantId): array
+    {
+        $empty = $this->emptyLifetimeFees();
+        if ($tenantId < 1 || ! Schema::hasTable('wallet_transactions') || ! Schema::hasTable('withdrawals')) {
+            return $empty;
+        }
+
+        $sales = $this->saleFeeLines($tenantId)
+            ->selectRaw('COALESCE(SUM(amount_fee), 0) as fees, COUNT(DISTINCT order_id) as sales_count')
+            ->first();
+
+        $withdrawals = $this->retainedWithdrawalFees($tenantId)
+            ->selectRaw('COALESCE(SUM(fee_amount), 0) as fees, COUNT(*) as withdrawals_count')
+            ->first();
+
+        $entryFees = round((float) ($sales->fees ?? 0), 2);
+        $withdrawalFees = round((float) ($withdrawals->fees ?? 0), 2);
+
+        return [
+            'entry_fees' => $entryFees,
+            'withdrawal_fees' => $withdrawalFees,
+            'total_fees' => round($entryFees + $withdrawalFees, 2),
+            'sales_count' => (int) ($sales->sales_count ?? 0),
+            'withdrawals_count' => (int) ($withdrawals->withdrawals_count ?? 0),
+        ];
+    }
+
+    /**
+     * @return Builder<WalletTransaction>
+     */
+    private function saleFeeLines(?int $tenantId): Builder
+    {
+        $query = WalletTransaction::query()
+            ->where(function (Builder $q) {
+                $q->where('type', WalletTransaction::TYPE_CREDIT_SALE_PENDING)
+                    ->orWhere(function (Builder $inner) {
+                        $inner->where('type', WalletTransaction::TYPE_CREDIT_SALE)
+                            ->whereRaw(SqlDialect::jsonKeyMissingOrEmpty('meta', 'from_pending_wallet_transaction_id'));
+                    });
+            });
+
+        if ($tenantId !== null && $tenantId > 0) {
+            $query->where('tenant_id', $tenantId);
+        }
+
+        return $query;
+    }
+
+    /**
+     * @return Builder<Withdrawal>
+     */
+    private function retainedWithdrawalFees(?int $tenantId): Builder
+    {
         $query = Withdrawal::query()
             ->whereIn('status', [
                 MerchantWithdrawalService::STATUS_PENDING,
                 MerchantWithdrawalService::STATUS_PROCESSING,
                 MerchantWithdrawalService::STATUS_PAID,
-            ])
-            ->whereBetween('created_at', [$start, $end]);
+            ]);
 
         if ($tenantId !== null && $tenantId > 0) {
             $query->where('tenant_id', $tenantId);
@@ -255,6 +311,20 @@ class PlatformFiscalReportService
                 ->map(fn (string $label, int $num) => ['value' => $num, 'label' => $label])
                 ->values()
                 ->all(),
+        ];
+    }
+
+    /**
+     * @return array{entry_fees: float, withdrawal_fees: float, total_fees: float, sales_count: int, withdrawals_count: int}
+     */
+    private function emptyLifetimeFees(): array
+    {
+        return [
+            'entry_fees' => 0.0,
+            'withdrawal_fees' => 0.0,
+            'total_fees' => 0.0,
+            'sales_count' => 0,
+            'withdrawals_count' => 0,
         ];
     }
 

@@ -43,6 +43,16 @@ const props = defineProps({
             total: { gross: 0, count: 0, fees: 0 },
         }),
     },
+    platform_fees: {
+        type: Object,
+        default: () => ({
+            entry_fees: 0,
+            withdrawal_fees: 0,
+            total_fees: 0,
+            sales_count: 0,
+            withdrawals_count: 0,
+        }),
+    },
     achievements_progress: { type: Object, default: null },
     achievement_unlocks: { type: Array, default: () => [] },
     has_manual_approval_pin: { type: Boolean, default: false },
@@ -751,7 +761,30 @@ function formatFeePreview(percent, fixed) {
 
         <section class="space-y-3">
             <h2 class="text-sm font-semibold uppercase tracking-wide text-zinc-500">Faturamento por canal</h2>
-            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div class="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                    <p
+                        class="text-xs uppercase text-emerald-800 dark:text-emerald-200"
+                        title="Soma do que a plataforma reteve deste infoprodutor em taxas de venda e de saque, desde o início"
+                    >
+                        Taxas totais
+                    </p>
+                    <p class="mt-1 text-lg font-semibold tabular-nums text-emerald-950 dark:text-emerald-50">
+                        {{ formatBRL(platform_fees.total_fees) }}
+                    </p>
+                    <p
+                        class="mt-2 text-[11px] text-emerald-900/80 dark:text-emerald-100/80"
+                        title="Taxa retida no crédito da venda. A liberação da liquidação não conta de novo. Estorno posterior não devolve essa taxa."
+                    >
+                        Taxas de entradas: {{ formatBRL(platform_fees.entry_fees) }}
+                    </p>
+                    <p
+                        class="mt-1 text-[11px] text-emerald-900/80 dark:text-emerald-100/80"
+                        title="Taxa retida em saques pendentes, em processamento ou pagos. Saques falhos ou recusados não entram."
+                    >
+                        Taxas de saques: {{ formatBRL(platform_fees.withdrawal_fees) }}
+                    </p>
+                </div>
                 <div class="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-800">
                     <p
                         class="text-xs uppercase text-zinc-500"
@@ -786,7 +819,7 @@ function formatFeePreview(percent, fixed) {
                         Taxas: {{ formatBRL(revenue_breakdown.checkout.fees) }}
                     </p>
                 </div>
-                <div class="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-800 sm:col-span-2 lg:col-span-1">
+                <div class="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-800">
                     <p
                         class="text-xs uppercase text-zinc-500"
                         title="Cobranças criadas via API PIX (integração)"

@@ -25,6 +25,7 @@ use App\Services\PixGoAccess;
 use App\Services\SellerIntegrationVisibility;
 use App\Services\Med\MedPolicyService;
 use App\Services\Platform\MerchantRevenueBreakdownService;
+use App\Services\Platform\PlatformFiscalReportService;
 use App\Services\Platform\PlatformTotpService;
 use App\Services\PlatformAdminDeletionService;
 use App\Services\PlatformAuditService;
@@ -71,6 +72,7 @@ class UsersController extends Controller
         protected SalesAchievementsService $salesAchievements,
         protected MinimumChargeService $minimumChargeService,
         protected MerchantRevenueBreakdownService $merchantRevenueBreakdown,
+        protected PlatformFiscalReportService $platformFiscalReport,
     ) {}
 
     public function index(Request $request): Response|RedirectResponse
@@ -578,6 +580,7 @@ class UsersController extends Controller
             ],
             'platform_referral_commission_percent' => \App\Support\ReferralProgramSettings::commissionPercent(),
             'revenue_breakdown' => $revenueBreakdown,
+            'platform_fees' => $this->platformFiscalReport->lifetimeFeesForTenant($tenantId),
             'profile' => MerchantProfileSnapshot::forUser($user, maskDocuments: false),
             'wallet' => $this->walletPayloadForTenant($tenantId),
             'withdrawals' => $tab === 'overview' ? $this->withdrawalsPayloadForTenant($tenantId) : [],
