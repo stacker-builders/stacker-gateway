@@ -59,6 +59,13 @@ const form = useForm({
     turnstile_token: '',
 });
 
+const resetForm = useForm({});
+const resetStatus = computed(() => page.props.flash?.status ?? null);
+
+function sendAdminReset() {
+    resetForm.post('/plataforma/esqueci-senha', { preserveScroll: true });
+}
+
 function submit() {
     if (turnstileActive.value && !turnstileToken.value) {
         form.setError('turnstile_token', 'Aguarde a verificação de segurança ou recarregue a página.');
@@ -94,6 +101,16 @@ function loginDemoAdmin() {
         </p>
         <p v-else-if="sessionExpired" :class="alertErrorClass" role="alert">
             Sessão expirada. Tente entrar novamente.
+        </p>
+        <p
+            v-if="resetStatus"
+            class="mb-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-200"
+            role="status"
+        >
+            {{ resetStatus }}
+        </p>
+        <p v-if="resetForm.errors.email" class="mb-4 text-sm text-red-600 dark:text-red-400" role="alert">
+            {{ resetForm.errors.email }}
         </p>
 
         <form v-if="isImmersive" class="space-y-5" @submit.prevent="submit">
@@ -137,9 +154,20 @@ function loginDemoAdmin() {
                 </template>
             </AuthImmersiveField>
 
-            <div class="flex items-center gap-3">
-                <input id="remember" v-model="form.remember" type="checkbox" :class="checkboxClass" />
-                <label for="remember" :class="mutedTextClass">Lembrar de mim</label>
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <input id="remember" v-model="form.remember" type="checkbox" :class="checkboxClass" />
+                    <label for="remember" :class="mutedTextClass">Lembrar de mim</label>
+                </div>
+                <button
+                    type="button"
+                    :class="linkClass"
+                    class="text-sm disabled:opacity-60"
+                    :disabled="resetForm.processing"
+                    @click="sendAdminReset"
+                >
+                    {{ resetForm.processing ? 'Enviando…' : 'Esqueci a senha' }}
+                </button>
             </div>
 
             <AuthTurnstileField
@@ -203,9 +231,20 @@ function loginDemoAdmin() {
                     </template>
                 </AuthSpotlightField>
 
-                <div class="flex items-center gap-3">
-                    <input id="remember" v-model="form.remember" type="checkbox" :class="checkboxClass" />
-                    <label for="remember" :class="mutedTextClass">Lembrar de mim</label>
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <input id="remember" v-model="form.remember" type="checkbox" :class="checkboxClass" />
+                        <label for="remember" :class="mutedTextClass">Lembrar de mim</label>
+                    </div>
+                    <button
+                        type="button"
+                        :class="linkClass"
+                        class="text-sm disabled:opacity-60"
+                        :disabled="resetForm.processing"
+                        @click="sendAdminReset"
+                    >
+                        {{ resetForm.processing ? 'Enviando…' : 'Esqueci a senha' }}
+                    </button>
                 </div>
 
                 <AuthTurnstileField
@@ -266,9 +305,20 @@ function loginDemoAdmin() {
                     <p v-if="form.errors.password" class="mt-1.5 text-sm text-red-600 dark:text-red-400">{{ form.errors.password }}</p>
                 </div>
 
-            <div class="flex items-center gap-3">
-                <input id="remember" v-model="form.remember" type="checkbox" :class="checkboxClass" />
-                <label for="remember" :class="mutedTextClass">Lembrar de mim</label>
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <input id="remember" v-model="form.remember" type="checkbox" :class="checkboxClass" />
+                    <label for="remember" :class="mutedTextClass">Lembrar de mim</label>
+                </div>
+                <button
+                    type="button"
+                    :class="linkClass"
+                    class="text-sm disabled:opacity-60"
+                    :disabled="resetForm.processing"
+                    @click="sendAdminReset"
+                >
+                    {{ resetForm.processing ? 'Enviando…' : 'Esqueci a senha' }}
+                </button>
             </div>
 
             <AuthTurnstileField
