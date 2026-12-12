@@ -413,6 +413,9 @@ Route::prefix('plataforma')->name('plataforma.')->group(function () {
         Route::get('/login/2fa', [TwoFactorLoginController::class, 'showPlatform'])->name('login.two-factor');
         Route::post('/login/2fa', [TwoFactorLoginController::class, 'verifyPlatform'])->name('login.two-factor.verify')->middleware('throttle:login');
         Route::post('/login/2fa/cancelar', [TwoFactorLoginController::class, 'cancelPlatform'])->name('login.two-factor.cancel');
+        Route::post('/esqueci-senha', [\App\Http\Controllers\Platform\ForgotPasswordController::class, 'sendResetLink'])
+            ->middleware('throttle:password-reset')
+            ->name('password.email');
     });
     // Logout fora de stacker.license: licença inválida não deve impedir sair (evita 404 com sessão presa).
     Route::middleware(['auth', 'platform.admin'])->group(function () {
