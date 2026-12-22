@@ -85,6 +85,14 @@ const countries = computed(() => {
 
 const hasMultipleCountries = computed(() => countries.value != null);
 
+const manyCountries = computed(() => (countries.value?.length || 0) > 9);
+
+const countryGridClass = computed(() => (manyCountries.value ? 'grid-cols-4' : 'grid-cols-3'));
+
+const countryFlagClass = computed(() =>
+    manyCountries.value ? 'h-4 w-4' : 'h-5 w-5'
+);
+
 const canToggleEnabled = computed(
     () => props.showEnabledToggle && props.gateway.is_configured && !isPluginLocked.value
 );
@@ -94,7 +102,7 @@ const canToggleEnabled = computed(
     <button
         type="button"
         class="group relative flex w-full flex-row gap-3 rounded-xl border border-zinc-200 bg-white p-3 text-left shadow-sm transition hover:shadow-md dark:border-zinc-700 dark:bg-zinc-800"
-        :class="hasMultipleCountries ? 'pr-[4.75rem]' : 'pr-10'"
+        :class="manyCountries ? 'pr-[5.75rem]' : hasMultipleCountries ? 'pr-[4.75rem]' : 'pr-10'"
         @click="emit('click')"
     >
         <!-- Bandeira(s) do(s) país(es) no canto superior direito -->
@@ -102,7 +110,8 @@ const canToggleEnabled = computed(
             <TooltipRoot v-if="hasMultipleCountries">
                 <TooltipTrigger as-child>
                     <div
-                        class="absolute right-3 top-3 z-10 grid grid-cols-3 gap-0.5"
+                        class="absolute right-3 top-3 z-10 grid gap-0.5"
+                        :class="countryGridClass"
                         @click.stop
                     >
                         <img
@@ -110,7 +119,8 @@ const canToggleEnabled = computed(
                             :key="c.flag"
                             :src="`/images/gateways/paises/${c.flag.replace(/^\//, '')}`"
                             :alt="c.name"
-                            class="h-5 w-5 rounded-full border border-zinc-200 object-cover shadow-sm dark:border-zinc-600"
+                            class="rounded-full border border-zinc-200 object-cover shadow-sm dark:border-zinc-600"
+                            :class="countryFlagClass"
                             @error="($e) => ($e.target.style.display = 'none')"
                         />
                     </div>
@@ -119,7 +129,7 @@ const canToggleEnabled = computed(
                     <TooltipContent
                         side="bottom"
                         :side-offset="6"
-                        class="max-w-[12rem] rounded-lg border border-zinc-200 bg-zinc-900 px-3 py-2 text-sm font-medium text-white shadow-lg dark:border-zinc-700 dark:bg-zinc-100 dark:text-zinc-900"
+                        class="max-w-[14rem] rounded-lg border border-zinc-200 bg-zinc-900 px-3 py-2 text-sm font-medium text-white shadow-lg dark:border-zinc-700 dark:bg-zinc-100 dark:text-zinc-900"
                     >
                         <div class="flex flex-col gap-0.5">
                             <span v-for="c in countries" :key="c.flag">{{ c.name }}</span>

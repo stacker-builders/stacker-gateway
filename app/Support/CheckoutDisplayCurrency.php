@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Gateways\GatewayRegistry;
+use App\Models\GatewayCredential;
 use App\Models\Order;
 use App\Models\Setting;
 
@@ -10,6 +12,13 @@ use App\Models\Setting;
  */
 final class CheckoutDisplayCurrency
 {
+    /**
+     * Adquirentes que liberam USD/EUR no checkout quando estão conectadas e ativas.
+     *
+     * @var list<string>
+     */
+    public const FOREIGN_CAPABLE_SLUGS = ['mercadopago', 'xpag', 'stripe', 'paypal'];
+
     /**
      * @return list<string>
      */
@@ -25,6 +34,72 @@ final class CheckoutDisplayCurrency
         return in_array($code, self::allowed(), true) ? $code : 'BRL';
     }
 
+    public static function allowsForeign(?int $tenantId): bool
+    {
+        foreach (self::FOREIGN_CAPABLE_SLUGS as $slug) {
+            if (! GatewayRegistry::isAllowedAcquirer($slug)) {
+                continue;
+            }
+            if (GatewayCredential::resolveForPayment($tenantId, $slug) !== null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public static function configured(): array
+    {
+        $currenciesRaw = Setting::get('currencies', null, null);
+        $currencies = $currenciesRaw
+            ? (is_string($currenciesRaw) ? json_decode($currenciesRaw, true) : $currenciesRaw)
+            : config('products.currencies');
+        $currencies = is_array($currencies) ? $currencies : config('products.currencies');
+
+        return is_array($currencies) ? array_values($currencies) : [];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public static function forCheckout(?int $tenantId): array
+    {
+        $currencies = self::configured();
+        if (self::allowsForeign($tenantId)) {
+            return $currencies;
+        }
+
+        $brl = [];
+        foreach ($currencies as $currency) {
+            if (! is_array($currency)) {
+                continue;
+            }
+            if (strtoupper((string) ($currency['code'] ?? '')) === 'BRL') {
+                $brl[] = $currency;
+            }
+        }
+
+        return $brl !== [] ? $brl : [[
+            'code' => 'BRL',
+            'symbol' => 'R$',
+            'label' => 'Real brasileiro',
+            'rate_to_brl' => 1.0,
+        ]];
+    }
+
+    public static function normalizeForTenant(mixed $currency, ?int $tenantId): string
+    {
+        $code = self::normalize($currency);
+        if ($code !== 'BRL' && ! self::allowsForeign($tenantId)) {
+            return 'BRL';
+        }
+
+        return $code;
+    }
+
     public static function fromOrder(Order $order): string
     {
         $meta = is_array($order->metadata) ? $order->metadata : [];
@@ -37,11 +112,7 @@ final class CheckoutDisplayCurrency
      */
     public static function rates(): array
     {
-        $currenciesRaw = Setting::get('currencies', null, null);
-        $currencies = $currenciesRaw
-            ? (is_string($currenciesRaw) ? json_decode($currenciesRaw, true) : $currenciesRaw)
-            : config('products.currencies');
-        $currencies = is_array($currencies) ? $currencies : config('products.currencies');
+        $currencies = self::configured();
 
         $rates = [
             'brl_eur' => (float) config('products.rates.brl_eur', 0.16),

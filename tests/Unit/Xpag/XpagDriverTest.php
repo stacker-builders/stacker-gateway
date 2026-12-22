@@ -34,6 +34,26 @@ class XpagDriverTest extends TestCase
         $this->assertNotContains('card', $def['methods'] ?? []);
         $this->assertSame('images/gateways/xpag_logo.svg', $def['image'] ?? null);
         $this->assertSame(
+            'Brasil, México, Argentina, Colômbia, Bolívia, Chile, Equador, Estados Unidos, União Europeia, Reino Unido, Venezuela',
+            $def['country_name'] ?? null
+        );
+        $this->assertSame(
+            [
+                ['flag' => 'brasil.png', 'name' => 'Brasil'],
+                ['flag' => 'mexico.png', 'name' => 'México'],
+                ['flag' => 'argentina.png', 'name' => 'Argentina'],
+                ['flag' => 'colombia.png', 'name' => 'Colômbia'],
+                ['flag' => 'bolivia.png', 'name' => 'Bolívia'],
+                ['flag' => 'chile.png', 'name' => 'Chile'],
+                ['flag' => 'equador.png', 'name' => 'Equador'],
+                ['flag' => 'estados-unidos.png', 'name' => 'Estados Unidos'],
+                ['flag' => 'uniao-europeia.png', 'name' => 'União Europeia'],
+                ['flag' => 'reino-unido.png', 'name' => 'Reino Unido'],
+                ['flag' => 'venezuela.png', 'name' => 'Venezuela'],
+            ],
+            $def['countries'] ?? null
+        );
+        $this->assertSame(
             'https://xpag.global/register/824f1071bc09ba535229c952d3c09a2323c1bf63ae5c6457ae7d3497ca866fbc',
             $def['signup_url'] ?? null
         );

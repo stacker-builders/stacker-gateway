@@ -134,8 +134,14 @@ const ACQUIRER_GROUPS = [
     {
         id: 'psp',
         title: 'PSP — Provedor de Serviços de Pagamento',
-        slugs: ['cajupay', 'efi', 'woovi', 'mercadopago', 'pagarme', 'pagbank' /* , 'spacepag' */],
+        slugs: ['cajupay', 'efi', 'woovi', 'pagarme', 'pagbank' /* , 'spacepag' */],
         dotClass: 'bg-emerald-500',
+    },
+    {
+        id: 'psp_multi',
+        title: 'PSP — Provedor de Serviços de Pagamento - Multi Moedas',
+        slugs: ['mercadopago', 'xpag'],
+        dotClass: 'bg-amber-500',
     },
     {
         id: 'acquirer',
