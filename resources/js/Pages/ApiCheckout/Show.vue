@@ -117,6 +117,12 @@ watch(() => props.currency, (c) => {
     displayCurrency.value = c;
 }, { immediate: true });
 
+watch(currencyList, (list) => {
+    if (!list.some((c) => c.code === displayCurrency.value)) {
+        displayCurrency.value = list[0]?.code || props.currency || 'BRL';
+    }
+}, { immediate: true });
+
 /** Converte valor da moeda da sessão para a moeda de exibição usando rate_to_brl. */
 const displayAmount = computed(() => {
     const list = currencyList.value;
@@ -648,7 +654,7 @@ async function submitCard(ev) {
                     <p class="text-sm font-medium uppercase tracking-wider text-zinc-500">{{ displayTitle }}</p>
                     <p class="mt-1 text-2xl font-bold text-white sm:text-3xl">{{ amountFormatted }}</p>
                     <!-- Seletor de moeda (troca a exibição do valor; cobrança permanece na moeda da sessão) -->
-                    <div v-if="currencyList.length > 0" class="mt-4 flex justify-end gap-2">
+                    <div v-if="currencyList.length > 1" class="mt-4 flex justify-end gap-2">
                         <button
                             v-for="c in currencyList"
                             :key="c.code"

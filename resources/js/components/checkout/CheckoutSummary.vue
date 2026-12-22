@@ -198,6 +198,7 @@ onBeforeUnmount(() => {
                         </button>
                     </CheckoutDropdown>
                     <CheckoutDropdown
+                        v-if="currencyList.length > 1"
                         v-model:open="currencyOpen"
                         :icon="Banknote"
                         aria-label="Moeda"

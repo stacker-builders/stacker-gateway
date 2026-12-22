@@ -246,10 +246,12 @@ class CheckoutController extends Controller
         $geo = new GeoIp;
         $suggestions = $geo->getSuggestionsForIp(request()->ip());
         $payload['suggested_locale'] = $suggestions['suggested_locale'];
-        $payload['suggested_currency'] = $suggestions['suggested_currency'];
         $payload['suggested_country_code'] = $suggestions['country_code'] ?? null;
 
         $tenantId = $product->tenant_id;
+        $payload['suggested_currency'] = CheckoutDisplayCurrency::allowsForeign($tenantId)
+            ? $suggestions['suggested_currency']
+            : 'BRL';
         $defaultTranslations = config('checkout_translations');
         $checkoutTranslationsRaw = Setting::get('checkout_translations', null, null);
         $savedTranslations = $checkoutTranslationsRaw
@@ -257,11 +259,7 @@ class CheckoutController extends Controller
             : [];
         $payload['checkout_translations'] = CheckoutTranslations::merge($defaultTranslations, is_array($savedTranslations) ? $savedTranslations : []);
 
-        $currenciesRaw = Setting::get('currencies', null, null);
-        $currencies = $currenciesRaw
-            ? (is_string($currenciesRaw) ? json_decode($currenciesRaw, true) : $currenciesRaw)
-            : config('products.currencies');
-        $payload['currencies'] = is_array($currencies) ? $currencies : config('products.currencies');
+        $payload['currencies'] = CheckoutDisplayCurrency::forCheckout($tenantId);
 
         $payload['product'] = $this->addPricesInCurrencies($productArray, $payload['currencies']);
         $payload['available_payment_methods'] = app(PaymentService::class)->availablePaymentMethodsForCheckout(
@@ -674,6 +672,8 @@ class CheckoutController extends Controller
         }
         $displayCurrencyInput = $request->input('display_currency');
         $displayCurrency = is_string($displayCurrencyInput) && $displayCurrencyInput !== '' ? strtoupper($displayCurrencyInput) : $effectiveCurrency;
+        $displayCurrency = CheckoutDisplayCurrency::normalizeForTenant($displayCurrency, $product->tenant_id);
+        $request->merge(['display_currency' => $displayCurrency]);
 
         $paymentService = app(PaymentService::class);
         $paymentMethodForRules = $request->input('payment_method');
@@ -976,7 +976,7 @@ class CheckoutController extends Controller
 
         $orderMetadata = $this->mergeCheckoutSessionMetaTracking($orderMetadata, $validated['checkout_session_token'] ?? null);
         $orderMetadata = $this->mergeCheckoutSessionUtmsIntoOrderMetadata($orderMetadata, $validated['checkout_session_token'] ?? null, $validated, $product);
-        $orderMetadata['display_currency'] = CheckoutDisplayCurrency::normalize($validated['display_currency'] ?? null);
+        $orderMetadata['display_currency'] = CheckoutDisplayCurrency::normalizeForTenant($validated['display_currency'] ?? null, $product->tenant_id);
 
         $metricsSessionKey = $this->resolveValidMetricsSessionKey(
             isset($validated['metrics_session_key']) && is_string($validated['metrics_session_key'])
@@ -2554,6 +2554,10 @@ class CheckoutController extends Controller
             $rules = $shippingHelper->appendAddressRulesIfNeeded($product, $rules);
         }
         $validated = $request->validate($rules);
+        $validated['display_currency'] = CheckoutDisplayCurrency::normalizeForTenant(
+            $validated['display_currency'] ?? 'BRL',
+            $product->tenant_id
+        );
 
         $subscriptionPlanId = $request->filled('subscription_plan_id') ? (int) $request->input('subscription_plan_id') : null;
         $plan = $subscriptionPlanId
@@ -2883,6 +2887,8 @@ class CheckoutController extends Controller
         $displayCurrency = is_string($displayCurrencyInput) && $displayCurrencyInput !== ''
             ? strtoupper($displayCurrencyInput)
             : strtoupper((string) ($product->currency ?? 'BRL'));
+        $displayCurrency = CheckoutDisplayCurrency::normalizeForTenant($displayCurrency, $product->tenant_id);
+        $request->merge(['display_currency' => $displayCurrency]);
         $requireCpf = (($customerFields['cpf'] ?? false) && $displayCurrency === 'BRL');
         $phoneRequired = ($customerFields['phone'] ?? false);
 
@@ -3461,7 +3467,7 @@ class CheckoutController extends Controller
 
         $orderMetadata = $this->mergeCheckoutSessionMetaTracking($orderMetadata, $validated['checkout_session_token'] ?? null);
         $orderMetadata = $this->mergeCheckoutSessionUtmsIntoOrderMetadata($orderMetadata, $validated['checkout_session_token'] ?? null, $validated, $product);
-        $orderMetadata['display_currency'] = CheckoutDisplayCurrency::normalize($validated['display_currency'] ?? ($draft['display_currency'] ?? null));
+        $orderMetadata['display_currency'] = CheckoutDisplayCurrency::normalizeForTenant($validated['display_currency'] ?? ($draft['display_currency'] ?? null), $product->tenant_id);
 
         $cpfDigits = preg_replace('/\D/', '', (string) ($validated['cpf'] ?? '')) ?: null;
         $phone = ($validated['phone'] ?? null) ?: null;

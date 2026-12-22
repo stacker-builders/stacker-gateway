@@ -14,7 +14,6 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\ProductOffer;
-use App\Models\Setting;
 use App\Models\SubscriptionPlan;
 use App\Services\Asaas\AsaasPixAutoService;
 use App\Services\Checkout\CheckoutAbuseGuard;
@@ -26,6 +25,7 @@ use App\Services\PushinPayPixRecorrenteService;
 use App\Services\Shipping\CheckoutShippingHelper;
 use App\Services\StorageService;
 use App\Services\Versell\VersellPixRecorrenteService;
+use App\Support\CheckoutDisplayCurrency;
 use App\Support\CheckoutTurnstileSettings;
 use App\Support\FakeConsumerData;
 use App\Support\GatewayWebhookUrl;
@@ -194,11 +194,7 @@ class ApiCheckoutController extends Controller
             ? (new StorageService($app->tenant_id))->url($app->logo)
             : null;
 
-        $currenciesRaw = Setting::get('currencies', null, null);
-        $currencies = $currenciesRaw
-            ? (is_string($currenciesRaw) ? json_decode($currenciesRaw, true) : $currenciesRaw)
-            : config('products.currencies');
-        $currencies = is_array($currencies) ? $currencies : config('products.currencies');
+        $currencies = CheckoutDisplayCurrency::forCheckout($tenantId);
 
         return Inertia::render('ApiCheckout/Show', [
             'session_token' => $token,
