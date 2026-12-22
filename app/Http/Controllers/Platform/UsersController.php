@@ -1990,9 +1990,10 @@ class UsersController extends Controller
 
         $taken = User::query()
             ->where('id', '!=', $user->id)
-            ->where(function ($q) use ($digits) {
+            ->where(function ($q) use ($digits, $field) {
                 $q->where('document', $digits);
-                if (Schema::hasColumn('users', 'legal_representative_cpf')) {
+                // CPF de representante pode aparecer em vários CNPJs; documento da conta continua único.
+                if ($field !== 'legal_representative_cpf' && Schema::hasColumn('users', 'legal_representative_cpf')) {
                     $q->orWhere('legal_representative_cpf', $digits);
                 }
             })
