@@ -218,14 +218,7 @@ class InfoprodutorRegistrationController extends Controller
             return response()->json($unavailableRep);
         }
 
-        $lrQ = User::query()->where('legal_representative_cpf', $rep);
-        if (Auth::check()) {
-            $lrQ->where('id', '!=', Auth::id());
-        }
-        if ($lrQ->exists()) {
-            return response()->json($unavailableRep);
-        }
-
+        // O mesmo CPF pode representar vários CNPJs; só impede se já for documento de outra conta.
         $lrDoc = User::query()->where('document', $rep);
         if (Auth::check()) {
             $lrDoc->where('id', '!=', Auth::id());
@@ -384,7 +377,6 @@ class InfoprodutorRegistrationController extends Controller
             $repDigits = BrazilianDocuments::digits((string) $validated['legal_representative_cpf']);
             if (
                 BlockedDocuments::messageFor($repDigits)
-                || User::query()->where('legal_representative_cpf', $repDigits)->exists()
                 || User::query()->where('document', $repDigits)->exists()
             ) {
                 return back()->withErrors(['legal_representative_cpf' => 'Documento não disponível.'])->withInput();
@@ -588,7 +580,6 @@ class InfoprodutorRegistrationController extends Controller
             $repDigits = BrazilianDocuments::digits((string) $validated['legal_representative_cpf']);
             if (
                 BlockedDocuments::messageFor($repDigits)
-                || User::query()->where('legal_representative_cpf', $repDigits)->where('id', '!=', $user->id)->exists()
                 || User::query()->where('document', $repDigits)->where('id', '!=', $user->id)->exists()
             ) {
                 return back()->withErrors(['legal_representative_cpf' => 'Documento não disponível.'])->withInput();

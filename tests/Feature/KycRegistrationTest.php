@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\BlockedDocument;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
@@ -125,6 +126,155 @@ class KycRegistrationTest extends TestCase
             ->assertJson([
                 'available' => false,
                 'field' => 'document',
+            ]);
+    }
+
+    public function test_validar_documento_permite_mesmo_cpf_representante_em_outro_cnpj(): void
+    {
+        User::query()->create([
+            'name' => 'Admin',
+            'email' => 'admin@example.com',
+            'password' => Hash::make('password'),
+            'role' => User::ROLE_PLATFORM_ADMIN,
+            'tenant_id' => null,
+        ]);
+
+        User::query()->create([
+            'name' => 'Empresa Um',
+            'email' => 'empresa-um@example.com',
+            'password' => Hash::make('password'),
+            'role' => User::ROLE_INFOPRODUTOR,
+            'tenant_id' => null,
+            'person_type' => 'pj',
+            'document' => '11222333000181',
+            'company_name' => 'Empresa Um Ltda',
+            'legal_representative_cpf' => '39053344705',
+        ]);
+
+        $this->postJson('/cadastro/validar-documento', [
+            'person_type' => 'pj',
+            'document' => '04252011000110',
+            'legal_representative_cpf' => '39053344705',
+        ])
+            ->assertOk()
+            ->assertJson([
+                'available' => true,
+                'message' => null,
+            ]);
+    }
+
+    public function test_cadastro_pj_permite_mesmo_cpf_representante_em_outro_cnpj(): void
+    {
+        User::query()->create([
+            'name' => 'Admin',
+            'email' => 'admin@example.com',
+            'password' => Hash::make('password'),
+            'role' => User::ROLE_PLATFORM_ADMIN,
+            'tenant_id' => null,
+        ]);
+
+        User::query()->create([
+            'name' => 'Empresa Um',
+            'email' => 'empresa-um@example.com',
+            'password' => Hash::make('password'),
+            'role' => User::ROLE_INFOPRODUTOR,
+            'tenant_id' => null,
+            'person_type' => 'pj',
+            'document' => '11222333000181',
+            'company_name' => 'Empresa Um Ltda',
+            'legal_representative_cpf' => '39053344705',
+        ]);
+
+        $this->post('/cadastro', [
+            'person_type' => 'pj',
+            'name' => 'Representante Duas Empresas',
+            'email' => 'empresa-dois@example.com',
+            'phone' => '11987654321',
+            'birth_date' => '1990-05-15',
+            'document' => '04252011000110',
+            'company_name' => 'Empresa Dois Ltda',
+            'legal_representative_cpf' => '39053344705',
+            'address_zip' => '01310100',
+            'address_street' => 'Av Paulista',
+            'address_number' => '1000',
+            'address_complement' => '',
+            'address_neighborhood' => 'Bela Vista',
+            'address_city' => 'São Paulo',
+            'address_state' => 'SP',
+            'monthly_revenue_range' => 'up_to_10k',
+            'password' => 'Password123!',
+            'password_confirmation' => 'Password123!',
+            'accept_terms_privacy' => '1',
+        ])->assertRedirect();
+
+        $created = User::query()->where('email', 'empresa-dois@example.com')->first();
+        $this->assertNotNull($created);
+        $this->assertSame('04252011000110', $created->document);
+        $this->assertSame('39053344705', $created->legal_representative_cpf);
+        $this->assertSame(2, User::query()->where('legal_representative_cpf', '39053344705')->count());
+    }
+
+    public function test_validar_documento_bloqueia_cpf_representante_quando_esta_na_lista_de_bloqueio(): void
+    {
+        User::query()->create([
+            'name' => 'Admin',
+            'email' => 'admin@example.com',
+            'password' => Hash::make('password'),
+            'role' => User::ROLE_PLATFORM_ADMIN,
+            'tenant_id' => null,
+        ]);
+
+        BlockedDocument::query()->create([
+            'document' => '39053344705',
+            'kind' => 'cpf',
+            'reason' => 'KYC recusado e bloqueado.',
+        ]);
+
+        $this->postJson('/cadastro/validar-documento', [
+            'person_type' => 'pj',
+            'document' => '04252011000110',
+            'legal_representative_cpf' => '39053344705',
+        ])
+            ->assertOk()
+            ->assertJson([
+                'available' => false,
+                'field' => 'legal_representative_cpf',
+                'message' => 'Documento não disponível.',
+            ]);
+    }
+
+    public function test_validar_documento_ainda_bloqueia_cnpj_ja_cadastrado(): void
+    {
+        User::query()->create([
+            'name' => 'Admin',
+            'email' => 'admin@example.com',
+            'password' => Hash::make('password'),
+            'role' => User::ROLE_PLATFORM_ADMIN,
+            'tenant_id' => null,
+        ]);
+
+        User::query()->create([
+            'name' => 'Empresa Um',
+            'email' => 'empresa-um@example.com',
+            'password' => Hash::make('password'),
+            'role' => User::ROLE_INFOPRODUTOR,
+            'tenant_id' => null,
+            'person_type' => 'pj',
+            'document' => '11222333000181',
+            'company_name' => 'Empresa Um Ltda',
+            'legal_representative_cpf' => '39053344705',
+        ]);
+
+        $this->postJson('/cadastro/validar-documento', [
+            'person_type' => 'pj',
+            'document' => '11222333000181',
+            'legal_representative_cpf' => '11144477735',
+        ])
+            ->assertOk()
+            ->assertJson([
+                'available' => false,
+                'field' => 'document',
+                'message' => 'Documento não disponível.',
             ]);
     }
 
