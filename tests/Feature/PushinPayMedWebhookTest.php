@@ -102,6 +102,58 @@ class PushinPayMedWebhookTest extends TestCase
         $this->assertSame('disputed', $order->fresh()->status);
     }
 
+    public function test_med_created_accepts_default_pushinpay_token_header(): void
+    {
+        if (! Schema::hasTable('med_disputes')) {
+            $this->markTestSkipped('med_disputes table');
+        }
+
+        $order = $this->paidOrder('tx-pushin-med-token');
+        $this->seedInboundWebhookSecret('pushinpay');
+        $payload = $this->medCreatedPayload('tx-pushin-med-token', '210250');
+        $raw = json_encode($payload, JSON_THROW_ON_ERROR);
+
+        $this->call(
+            'POST',
+            '/webhooks/gateways/pushinpay',
+            [],
+            [],
+            [],
+            [
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_X_PUSHINPAY_TOKEN' => 'test-webhook-secret',
+            ],
+            $raw
+        )->assertOk()->assertJson(['received' => true]);
+
+        $this->assertSame('disputed', $order->fresh()->status);
+    }
+
+    public function test_med_created_accepts_panel_authorization_header(): void
+    {
+        if (! Schema::hasTable('med_disputes')) {
+            $this->markTestSkipped('med_disputes table');
+        }
+
+        $order = $this->paidOrder('tx-pushin-med-auth');
+        $this->seedInboundWebhookSecret('pushinpay');
+        $payload = $this->medCreatedPayload('tx-pushin-med-auth', '210251');
+
+        $this->call(
+            'POST',
+            '/webhooks/gateways/pushinpay',
+            $payload,
+            [],
+            [],
+            [
+                'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+                'HTTP_AUTHORIZATION' => 'test-webhook-secret',
+            ]
+        )->assertOk()->assertJson(['received' => true]);
+
+        $this->assertSame('disputed', $order->fresh()->status);
+    }
+
     public function test_med_created_without_signature_is_rejected(): void
     {
         if (! Schema::hasTable('med_disputes')) {

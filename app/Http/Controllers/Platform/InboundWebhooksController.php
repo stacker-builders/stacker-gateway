@@ -5,9 +5,14 @@ namespace App\Http\Controllers\Platform;
 use App\Gateways\GatewayRegistry;
 use App\Http\Controllers\Controller;
 use App\Models\InboundGatewayWebhook;
+use App\Models\MedDispute;
+use App\Services\PlatformAuditService;
+use App\Services\PushinPay\PushinPayMedService;
 use App\Support\PlatformTransactionsListing;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -71,6 +76,44 @@ class InboundWebhooksController extends Controller
         ]);
     }
 
+    public function acceptMed(Request $request, InboundGatewayWebhook $inboundWebhook): RedirectResponse
+    {
+        if (! $this->canAcceptMed($inboundWebhook)) {
+            return back()->with('error', 'Este webhook não pode ser aceito manualmente.');
+        }
+
+        $payload = is_array($inboundWebhook->payload) ? $inboundWebhook->payload : [];
+
+        try {
+            $dispute = app(PushinPayMedService::class)->acceptAfterRemoteConfirm($payload);
+        } catch (\InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            Log::warning('InboundWebhooks: aceite manual de MED falhou', [
+                'inbound_id' => $inboundWebhook->id,
+                'error' => mb_substr($e->getMessage(), 0, 300),
+            ]);
+
+            return back()->with('error', $e->getMessage());
+        }
+
+        $note = 'MED aceito manualmente pelo admin. Disputa #'.$dispute->id.'.';
+        $previous = trim((string) ($inboundWebhook->response_body ?? ''));
+        $inboundWebhook->forceFill([
+            'response_body' => $previous !== '' ? $previous."\n".$note : $note,
+        ])->save();
+
+        PlatformAuditService::log('platform.webhook.med_accepted_manually', [
+            'inbound_webhook_id' => $inboundWebhook->id,
+            'dispute_id' => $dispute->id,
+            'order_id' => $dispute->order_id,
+            'infraction_id' => $payload['infraction_id'] ?? null,
+            'transaction_id' => $payload['transaction_id'] ?? null,
+        ], $request);
+
+        return back()->with('success', 'MED validado. O pedido foi marcado em disputa e o saldo do vendedor foi retido.');
+    }
+
     /**
      * @return list<array{slug: string, name: string}>
      */
@@ -116,6 +159,7 @@ class InboundWebhooksController extends Controller
     private function mapRow(InboundGatewayWebhook $row): array
     {
         $def = GatewayRegistry::get((string) $row->gateway_slug);
+        $medValidated = $this->medAlreadyValidated($row);
 
         return [
             'id' => $row->id,
@@ -131,6 +175,49 @@ class InboundWebhooksController extends Controller
             'headers' => is_array($row->headers) ? $row->headers : null,
             'ip' => $row->ip,
             'created_at' => $row->created_at?->toIso8601String(),
+            'can_accept_med' => $this->canAcceptMed($row) && ! $medValidated,
+            'med_validated' => $medValidated,
         ];
+    }
+
+    private function canAcceptMed(InboundGatewayWebhook $row): bool
+    {
+        if (strtolower((string) $row->gateway_slug) !== 'pushinpay') {
+            return false;
+        }
+        if (strtolower(trim((string) $row->event)) !== 'med_created') {
+            return false;
+        }
+        $status = $row->http_status;
+        if ($status !== null && $status >= 200 && $status < 300) {
+            return false;
+        }
+        $payload = is_array($row->payload) ? $row->payload : [];
+        $transactionId = trim((string) ($payload['transaction_id'] ?? ''));
+        $infractionId = trim((string) ($payload['infraction_id'] ?? ''));
+
+        return $transactionId !== '' && $infractionId !== '';
+    }
+
+    private function medAlreadyValidated(InboundGatewayWebhook $row): bool
+    {
+        if (strtolower((string) $row->gateway_slug) !== 'pushinpay') {
+            return false;
+        }
+        if (strtolower(trim((string) $row->event)) !== 'med_created') {
+            return false;
+        }
+        if (! Schema::hasTable('med_disputes')) {
+            return false;
+        }
+        $payload = is_array($row->payload) ? $row->payload : [];
+        $infractionId = trim((string) ($payload['infraction_id'] ?? ''));
+        if ($infractionId === '') {
+            return false;
+        }
+
+        return MedDispute::query()
+            ->where('cajupay_dispute_id', PushinPayMedService::REMOTE_ID_PREFIX.$infractionId)
+            ->exists();
     }
 }

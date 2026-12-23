@@ -172,4 +172,25 @@ class PushinPayIntegrationTest extends TestCase
         $this->assertStringContainsString('1,00', (string) ($result['error'] ?? ''));
         Http::assertNothingSent();
     }
+
+    public function test_find_infraction_matches_transaction_endpoint(): void
+    {
+        Http::fake([
+            'api.pushinpay.com.br/api/transactions/tx-med-1/infraction' => Http::response([
+                'id' => 218273,
+                'transaction_id' => 'tx-med-1',
+                'status' => 8,
+            ], 200),
+        ]);
+
+        $found = (new PushinPayDriver)->findInfraction(
+            ['api_token' => 'tok'],
+            '218273',
+            'tx-med-1'
+        );
+
+        $this->assertIsArray($found);
+        $this->assertSame(218273, $found['id']);
+        Http::assertSentCount(1);
+    }
 }

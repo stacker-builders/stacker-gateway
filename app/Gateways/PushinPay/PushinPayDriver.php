@@ -405,6 +405,153 @@ class PushinPayDriver implements GatewayDriver
         return $raw;
     }
 
+    /**
+     * Confirma na API que a infração MED existe para a transação.
+     * GET /transactions/{id}/infraction e, se preciso, GET /infractions.
+     *
+     * @param  array<string, mixed>  $credentials
+     * @return array<string, mixed>|null
+     */
+    public function findInfraction(array $credentials, string $infractionId, string $transactionId): ?array
+    {
+        $infractionId = trim($infractionId);
+        $transactionId = trim($transactionId);
+        if ($infractionId === '' || $transactionId === '') {
+            return null;
+        }
+        $token = $this->getToken($credentials);
+        if ($token === null) {
+            return null;
+        }
+        $baseUrl = $this->getBaseUrl($credentials);
+
+        $byTransaction = $this->fetchTransactionInfraction($transactionId, $token, $baseUrl);
+        if (is_array($byTransaction) && $this->infractionMatches($byTransaction, $infractionId, $transactionId)) {
+            return $byTransaction;
+        }
+
+        foreach ($this->listInfractions($token, $baseUrl) as $row) {
+            if ($this->infractionMatches($row, $infractionId, $transactionId)) {
+                return $row;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function fetchTransactionInfraction(string $transactionId, string $token, string $baseUrl): ?array
+    {
+        try {
+            $response = $this->http($token)->get($baseUrl.'/transactions/'.rawurlencode($transactionId).'/infraction');
+        } catch (\Throwable $e) {
+            Log::warning('PushinPayDriver getTransactionInfraction error', [
+                'transaction_id' => $transactionId,
+                'message' => mb_substr($e->getMessage(), 0, 300),
+            ]);
+
+            return null;
+        }
+
+        if (! $response->successful()) {
+            return null;
+        }
+
+        return $this->unwrapInfraction($response->json());
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function listInfractions(string $token, string $baseUrl): array
+    {
+        try {
+            $response = $this->http($token)->get($baseUrl.'/infractions');
+        } catch (\Throwable $e) {
+            Log::warning('PushinPayDriver listInfractions error', [
+                'message' => mb_substr($e->getMessage(), 0, 300),
+            ]);
+
+            return [];
+        }
+
+        if (! $response->successful()) {
+            return [];
+        }
+
+        $json = $response->json();
+        $rows = [];
+        if (is_array($json) && isset($json['data']) && is_array($json['data'])) {
+            $rows = $json['data'];
+        } elseif (is_array($json) && array_is_list($json)) {
+            $rows = $json;
+        }
+
+        $out = [];
+        foreach ($rows as $row) {
+            if (is_array($row)) {
+                $out[] = $row;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  mixed  $json
+     * @return array<string, mixed>|null
+     */
+    private function unwrapInfraction(mixed $json): ?array
+    {
+        if (! is_array($json) || $json === []) {
+            return null;
+        }
+        if (isset($json['data']) && is_array($json['data'])) {
+            $data = $json['data'];
+            if ($data === []) {
+                return null;
+            }
+            if (array_is_list($data)) {
+                $first = $data[0] ?? null;
+
+                return is_array($first) ? $first : null;
+            }
+
+            return $data;
+        }
+        if (isset($json['id'])) {
+            return $json;
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     */
+    private function infractionMatches(array $row, string $infractionId, string $transactionId): bool
+    {
+        $remoteId = trim((string) ($row['id'] ?? $row['infraction_id'] ?? ''));
+        if ($remoteId === '' || strcasecmp($remoteId, $infractionId) !== 0) {
+            return false;
+        }
+
+        $remoteTx = trim((string) ($row['transaction_id'] ?? ''));
+        if ($remoteTx === '' && isset($row['transaction']) && is_array($row['transaction'])) {
+            $remoteTx = trim((string) ($row['transaction']['id'] ?? ''));
+        }
+        if ($remoteTx === '') {
+            $remoteTx = trim((string) ($row['external_id'] ?? ''));
+        }
+        if ($remoteTx === '') {
+            return true;
+        }
+
+        return strcasecmp($remoteTx, $transactionId) === 0;
+    }
+
     private function fetchTransactionStatus(string $transactionId, string $token, string $baseUrl): ?string
     {
         try {
