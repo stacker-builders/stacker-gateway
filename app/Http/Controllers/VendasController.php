@@ -20,6 +20,7 @@ use App\Services\OrderFeeBreakdownService;
 use App\Services\TeamAccessService;
 use App\Support\CardInstallmentEconomics;
 use App\Support\OrderManualRefund;
+use App\Support\PixPayerFromWebhook;
 use App\Support\SaleOrigin;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -394,6 +395,7 @@ class VendasController extends Controller
         $arr['product_type'] = $o->isVakinhaSale() ? 'vakinha' : $o->product?->type;
         $arr['product_type_label'] = $o->isVakinhaSale() ? 'Vakinha' : Product::typeLabel($o->product?->type);
         $arr['customer_name'] = $this->customerNameForSale($o);
+        $arr = array_merge($arr, PixPayerFromWebhook::displayFieldsFromOrder($o));
         $arr['checkout_url'] = url('/c/'.$o->getCheckoutSlug());
         $arr['payment_type_label'] = $this->paymentTypeLabel($o);
         $breakdown = OrderFeeBreakdownService::forOrder($o);

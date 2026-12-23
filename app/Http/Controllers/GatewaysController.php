@@ -981,11 +981,17 @@ class GatewaysController extends Controller
             'gateway_order.pix_auto.*' => ['string', 'max:64'],
             'gateway_order.wallet' => ['nullable', 'array'],
             'gateway_order.wallet.*' => ['string', 'max:64'],
+            'gateway_order.pixgo' => ['nullable', 'array'],
+            'gateway_order.pixgo.*' => ['string', 'max:64'],
+            'gateway_order.vakinha' => ['nullable', 'array'],
+            'gateway_order.vakinha.*' => ['string', 'max:64'],
             'cajupay_method_accounts' => ['sometimes', 'array'],
             'cajupay_method_accounts.pix' => ['nullable', 'integer'],
             'cajupay_method_accounts.card' => ['nullable', 'integer'],
             'cajupay_method_accounts.boleto' => ['nullable', 'integer'],
             'cajupay_method_accounts.pix_auto' => ['nullable', 'integer'],
+            'cajupay_method_accounts.pixgo' => ['nullable', 'integer'],
+            'cajupay_method_accounts.vakinha' => ['nullable', 'integer'],
         ]);
 
         $tenantId = PlatformConfigContext::settingsTenantId();
@@ -999,6 +1005,12 @@ class GatewaysController extends Controller
         $walletSource = array_key_exists('wallet', $go)
             ? ($go['wallet'] ?? [])
             : ($existing['wallet'] ?? config('gateways.default_order.wallet', ['cajupay', 'stripe']));
+        $pixgoSource = array_key_exists('pixgo', $go)
+            ? ($go['pixgo'] ?? [])
+            : ($existing['pixgo'] ?? []);
+        $vakinhaSource = array_key_exists('vakinha', $go)
+            ? ($go['vakinha'] ?? [])
+            : ($existing['vakinha'] ?? []);
 
         $sanitized = [
             'pix' => GatewayRegistry::filterSlugsToAllowedAcquirers($go['pix'] ?? []),
@@ -1009,6 +1021,8 @@ class GatewaysController extends Controller
                 GatewayRegistry::filterSlugsToAllowedAcquirers(is_array($walletSource) ? $walletSource : []),
                 fn ($slug) => in_array($slug, ['cajupay', 'stripe'], true)
             )),
+            'pixgo' => GatewayRegistry::filterSlugsToAllowedAcquirers(is_array($pixgoSource) ? $pixgoSource : []),
+            'vakinha' => GatewayRegistry::filterSlugsToAllowedAcquirers(is_array($vakinhaSource) ? $vakinhaSource : []),
         ];
         Setting::set('gateway_order', $sanitized, $tenantId);
 
@@ -1096,6 +1110,8 @@ class GatewaysController extends Controller
                 'boleto' => GatewayRegistry::filterSlugsToAllowedAcquirers($default['boleto'] ?? []),
                 'pix_auto' => GatewayRegistry::filterSlugsToAllowedAcquirers($default['pix_auto'] ?? []),
                 'wallet' => $this->filterWalletSlugs($default['wallet'] ?? ['cajupay', 'stripe']),
+                'pixgo' => GatewayRegistry::filterSlugsToAllowedAcquirers($default['pixgo'] ?? []),
+                'vakinha' => GatewayRegistry::filterSlugsToAllowedAcquirers($default['vakinha'] ?? []),
             ];
         }
 
@@ -1105,6 +1121,8 @@ class GatewaysController extends Controller
             'boleto' => GatewayRegistry::filterSlugsToAllowedAcquirers($raw['boleto'] ?? $default['boleto'] ?? []),
             'pix_auto' => GatewayRegistry::filterSlugsToAllowedAcquirers($raw['pix_auto'] ?? $default['pix_auto'] ?? []),
             'wallet' => $this->filterWalletSlugs($raw['wallet'] ?? $default['wallet'] ?? ['cajupay', 'stripe']),
+            'pixgo' => GatewayRegistry::filterSlugsToAllowedAcquirers($raw['pixgo'] ?? $default['pixgo'] ?? []),
+            'vakinha' => GatewayRegistry::filterSlugsToAllowedAcquirers($raw['vakinha'] ?? $default['vakinha'] ?? []),
         ];
     }
 

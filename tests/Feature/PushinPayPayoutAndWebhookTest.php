@@ -6,6 +6,7 @@ use App\Http\Middleware\EnsureInstalled;
 use App\Http\Middleware\EnsureStackerLicense;
 use App\Jobs\ReconcilePushinPayWithdrawalJob;
 use App\Models\GatewayCredential;
+use App\Models\Order;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\Withdrawal;
@@ -67,6 +68,53 @@ class PushinPayPayoutAndWebhookTest extends TestCase
         $this->assertSame('pushinpay', $fresh->payout_provider);
         $this->assertSame('pp-cashout-99', $fresh->payout_external_id);
         Queue::assertPushed(ReconcilePushinPayWithdrawalJob::class);
+    }
+
+    public function test_webhook_paid_persists_pix_payer_name_and_cpf(): void
+    {
+        $this->seedPushinPayCredential();
+
+        $user = User::factory()->create(['tenant_id' => 1]);
+        $product = $this->createTestProduct(['tenant_id' => 1]);
+        $transactionId = 'A3869235-B1B4-4140-A1B5-06C53066C6B8';
+
+        $order = Order::create([
+            'tenant_id' => 1,
+            'user_id' => $user->id,
+            'product_id' => $product->id,
+            'status' => 'pending',
+            'amount' => 19.90,
+            'email' => 'buyer@test.com',
+            'cpf' => '11144477735',
+            'gateway' => 'pushinpay',
+            'gateway_id' => $transactionId,
+            'payment_method' => 'pix',
+        ]);
+
+        Http::fake([
+            'api.pushinpay.com.br/api/transactions/'.$transactionId => Http::response([
+                'id' => $transactionId,
+                'status' => 'paid',
+                'value' => 1990,
+            ], 200),
+        ]);
+
+        $this->postSignedGatewayWebhook('/webhooks/gateways/pushinpay', [
+            'id' => $transactionId,
+            'value' => '1990',
+            'status' => 'paid',
+            'end_to_end_id' => 'E18236120202612222356s02a7eb36e9',
+            'payer_name' => 'Luana Jaqueline Nanzer',
+            'payer_national_registration' => '37342724831',
+        ], 'test-webhook-secret')
+            ->assertOk()
+            ->assertJson(['received' => true]);
+
+        $fresh = $order->fresh();
+        $this->assertSame('completed', $fresh->status);
+        $this->assertSame('11144477735', $fresh->cpf);
+        $this->assertSame('Luana Jaqueline Nanzer', $fresh->metadata['pix_payer_name'] ?? null);
+        $this->assertSame('37342724831', $fresh->metadata['pix_payer_document'] ?? null);
     }
 
     public function test_webhook_cashout_paid_marks_withdrawal_paid(): void

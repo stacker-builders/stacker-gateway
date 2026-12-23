@@ -32,7 +32,8 @@ class PaymentService
     public function createPixPayment(Order $order, ?Product $product, array $consumer, ?array $gatewayConfigOverride = null): array
     {
         $tenantId = $order->tenant_id;
-        $orderSlugs = $this->getGatewayOrderForMethod($tenantId, 'pix', $product, $gatewayConfigOverride);
+        $pixMethod = $this->pixGatewayMethodForOrder($order);
+        $orderSlugs = $this->getGatewayOrderForMethod($tenantId, $pixMethod, $product, $gatewayConfigOverride);
         $lastException = null;
         $deadline = microtime(true) + self::PAYMENT_TOTAL_TIMEOUT_SECONDS;
 
@@ -48,7 +49,7 @@ class PaymentService
                 }
                 continue;
             }
-            $resolved = $this->resolveGatewayPaymentContext($tenantId, $gatewaySlug, 'pix');
+            $resolved = $this->resolveGatewayPaymentContext($tenantId, $gatewaySlug, $pixMethod);
             if ($resolved === null) {
                 if ($gatewaySlug === 'okto') {
                     Log::error('PaymentService: Okto skipped (no connected credential).', [
@@ -454,6 +455,8 @@ class PaymentService
             'open_finance' => $pick('open_finance'),
             'paypal' => $pick('paypal'),
             'wallet' => $pick('wallet'),
+            'pixgo' => $pick('pixgo'),
+            'vakinha' => $pick('vakinha'),
         ];
     }
 
@@ -503,7 +506,12 @@ class PaymentService
     public function getGatewayOrderForMethod(?int $tenantId, string $method, ?Product $product = null, ?array $gatewayConfigOverride = null): array
     {
         $order = $this->normalizedGatewayOrder($tenantId);
+        if ($this->pixChannelInheritsPix($method) && ($order[$method] ?? []) === []) {
+            return $this->getGatewayOrderForMethod($tenantId, 'pix', $product, $gatewayConfigOverride);
+        }
+
         $globalOrder = $order[$method] ?? [];
+        $capability = $this->pixChannelInheritsPix($method) ? 'pix' : $method;
 
         // Lista vazia explícita na ordem do tenant/plataforma = método desabilitado (não preencher com defaults).
         if ($globalOrder !== []) {
@@ -513,7 +521,7 @@ class PaymentService
                 if ($slug === '' || isset($existingSet[$slug])) {
                     continue;
                 }
-                if (in_array($method, $g['methods'] ?? [], true)) {
+                if (in_array($capability, $g['methods'] ?? [], true)) {
                     $globalOrder[] = $slug;
                     $existingSet[$slug] = true;
                 }
@@ -564,6 +572,23 @@ class PaymentService
         }
 
         return $globalOrder;
+    }
+
+    private function pixGatewayMethodForOrder(Order $order): string
+    {
+        if ($order->isPixGoSale()) {
+            return 'pixgo';
+        }
+        if ($order->isVakinhaSale()) {
+            return 'vakinha';
+        }
+
+        return 'pix';
+    }
+
+    private function pixChannelInheritsPix(string $method): bool
+    {
+        return in_array($method, ['pixgo', 'vakinha'], true);
     }
 
     /**

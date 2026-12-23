@@ -589,6 +589,8 @@ return [
         'open_finance' => ['linaopenx'],
         'paypal' => ['paypal'],
         'wallet' => ['cajupay', 'stripe'],
+        'pixgo' => [],
+        'vakinha' => [],
         'crypto' => [],
     ],
 ];

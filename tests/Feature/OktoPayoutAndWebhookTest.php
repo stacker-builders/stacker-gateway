@@ -163,6 +163,56 @@ class OktoPayoutAndWebhookTest extends TestCase
         $this->assertSame('completed', $order->fresh()->status);
     }
 
+    public function test_webhook_invoice_paid_persists_pix_payer_name_and_cpf(): void
+    {
+        Http::fake([
+            'demo-pix.oktopay.eu/transactions/status' => Http::response([
+                'id' => 'okto-dep-payer',
+                'status' => 'paid',
+                'type' => 'deposit',
+            ], 200),
+        ]);
+
+        $this->seedOktoCredential();
+
+        $user = User::factory()->create(['tenant_id' => 1]);
+        $product = $this->createTestProduct(['tenant_id' => 1]);
+
+        $order = Order::create([
+            'tenant_id' => 1,
+            'user_id' => $user->id,
+            'product_id' => $product->id,
+            'status' => 'pending',
+            'amount' => 5,
+            'email' => 'buyer@test.com',
+            'cpf' => '11144477735',
+            'gateway' => 'okto',
+            'gateway_id' => 'okto-dep-payer',
+            'payment_method' => 'pix',
+        ]);
+
+        $response = $this->postOktoWebhook([
+            'Invoice' => [
+                'id' => 'okto-dep-payer',
+                'externalId' => (string) $order->id,
+                'status' => 'paid',
+                'amount' => 500,
+                'originalAmount' => 500,
+                'transactionInfo' => [
+                    'taxId' => '015.788.076-11',
+                    'name' => 'Jamil Abrão Sobrinho',
+                ],
+            ],
+        ]);
+
+        $response->assertOk()->assertJson(['received' => true]);
+        $fresh = $order->fresh();
+        $this->assertSame('completed', $fresh->status);
+        $this->assertSame('11144477735', $fresh->cpf);
+        $this->assertSame('Jamil Abrão Sobrinho', $fresh->metadata['pix_payer_name'] ?? null);
+        $this->assertSame('01578807611', $fresh->metadata['pix_payer_document'] ?? null);
+    }
+
     public function test_webhook_invoice_paid_finds_order_by_okto_external_id_before_gateway_is_set(): void
     {
         Http::fake([

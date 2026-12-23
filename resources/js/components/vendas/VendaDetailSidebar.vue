@@ -37,6 +37,10 @@ const utmRows = computed(() => {
     }));
 });
 
+const payerName = computed(() => String(props.venda?.payer_name ?? '').trim());
+const payerDocument = computed(() => String(props.venda?.payer_document ?? '').trim());
+const hasPayerData = computed(() => payerName.value !== '' || payerDocument.value !== '');
+
 function close() {
     emit('close');
 }
@@ -421,6 +425,22 @@ const shippingDeliveryLabel = computed(() => {
                             <div class="space-y-1">
                                 <p class="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">IP</p>
                                 <p class="text-sm text-zinc-900 dark:text-white">{{ venda.customer_ip ?? '–' }}</p>
+                            </div>
+                            <div
+                                v-if="hasPayerData"
+                                class="space-y-5 border-t border-zinc-200 pt-5 dark:border-zinc-700"
+                            >
+                                <p class="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+                                    Dados do pagador
+                                </p>
+                                <div v-if="payerName" class="space-y-1">
+                                    <p class="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Nome</p>
+                                    <p class="text-sm text-zinc-900 dark:text-white">{{ payerName }}</p>
+                                </div>
+                                <div v-if="payerDocument" class="space-y-1">
+                                    <p class="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">CPF</p>
+                                    <p class="text-sm text-zinc-900 dark:text-white">{{ payerDocument }}</p>
+                                </div>
                             </div>
                         </div>
                     </div>
