@@ -16,6 +16,7 @@ use App\Services\PlatformOrderAdminService;
 use App\Support\CajuPayCheckoutMetadata;
 use App\Support\GatewayPaymentCredentials;
 use App\Support\MercadoPagoCredentialCandidates;
+use App\Support\PixPayerFromWebhook;
 use App\Support\Rls\AppliesRlsJobCleanup;
 use App\Support\Rls\RlsContext;
 use App\Services\EfiPixRecorrenteService;
@@ -352,6 +353,7 @@ class ProcessPaymentWebhook implements ShouldQueue
                     'transaction_id' => $this->transactionId,
                     'event' => $this->event,
                 ]);
+                $this->persistPixPayerFromWebhook($order);
 
                 return;
             }
@@ -416,6 +418,7 @@ class ProcessPaymentWebhook implements ShouldQueue
                 $completedPatch['payment_method'] = $this->inferPaymentMethodForOrder($order);
             }
             $order->update($completedPatch);
+            $this->persistPixPayerFromWebhook($order);
 
             $createExtra = [];
             $metadata = is_array($order->metadata) ? $order->metadata : [];
@@ -525,6 +528,15 @@ class ProcessPaymentWebhook implements ShouldQueue
         ]);
 
         $this->release($delaySeconds);
+    }
+
+    private function persistPixPayerFromWebhook(Order $order): void
+    {
+        if ($this->status !== 'paid') {
+            return;
+        }
+
+        PixPayerFromWebhook::persistOnOrder($order, $this->gatewaySlug, $this->payload);
     }
 
     private function isTrustedMercadoPagoSource(): bool

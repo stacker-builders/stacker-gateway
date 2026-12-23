@@ -20,6 +20,7 @@ use App\Services\WithdrawalPixReceiptService;
 use App\Support\DemoMode;
 use App\Support\Demo\DemoPlatformData;
 use App\Support\OrderManualRefund;
+use App\Support\PixPayerFromWebhook;
 use App\Support\PlatformTransactionsListing;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -268,6 +269,7 @@ class TransactionsController extends Controller
             : null;
         $arr['customer_name'] = $this->customerDisplayName($o, $meta);
         $arr['customer_email'] = $o->user?->email ?? $o->email ?? '—';
+        $arr = array_merge($arr, PixPayerFromWebhook::displayFieldsFromOrder($o));
         $affiliate = $o->resolvedAffiliateContact();
         $arr['is_affiliate_sale'] = $o->isAffiliateSale();
         $arr['affiliate_name'] = $affiliate['name'];

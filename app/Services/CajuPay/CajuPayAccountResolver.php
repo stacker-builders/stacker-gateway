@@ -14,7 +14,7 @@ class CajuPayAccountResolver
     public const METHOD_ACCOUNT_SETTING = 'cajupay_method_accounts';
 
     /** @var list<string> */
-    public const METHOD_KEYS = ['pix', 'card', 'boleto', 'pix_auto'];
+    public const METHOD_KEYS = ['pix', 'card', 'boleto', 'pix_auto', 'pixgo', 'vakinha'];
 
     public function resolveForTenant(?int $tenantId): ?CajuPayAccount
     {
@@ -70,6 +70,10 @@ class CajuPayAccountResolver
             return null;
         }
 
+        if (in_array($key, ['pixgo', 'vakinha'], true)) {
+            return $this->resolveForPayment($tenantId, 'pix');
+        }
+
         return $this->resolveForTenant($tenantId);
     }
 
@@ -119,6 +123,13 @@ class CajuPayAccountResolver
      */
     public function saveMethodAccounts(array $input, ?int $tenantId = null): array
     {
+        $stored = $this->storedMethodAccountIds($tenantId);
+        foreach (self::METHOD_KEYS as $key) {
+            if (! array_key_exists($key, $input)) {
+                $input[$key] = $stored[$key];
+            }
+        }
+
         $clean = $this->sanitizeMethodAccounts($input);
         Setting::set(self::METHOD_ACCOUNT_SETTING, $clean, $tenantId);
 

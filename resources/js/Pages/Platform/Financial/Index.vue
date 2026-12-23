@@ -11,6 +11,7 @@ import {
     Barcode,
     CalendarClock,
     CreditCard,
+    HeartHandshake,
     LayoutGrid,
     Percent,
     QrCode,
@@ -56,7 +57,7 @@ const props = defineProps({
     },
     gateway_order: {
         type: Object,
-        default: () => ({ pix: [], card: [], boleto: [], pix_auto: [], wallet: [] }),
+        default: () => ({ pix: [], card: [], boleto: [], pix_auto: [], wallet: [], pixgo: [], vakinha: [] }),
     },
     merchant_fee_rules: {
         type: Object,
@@ -122,7 +123,7 @@ const props = defineProps({
     cajupay_accounts: { type: Array, default: () => [] },
     cajupay_method_accounts: {
         type: Object,
-        default: () => ({ pix: null, card: null, boleto: null, pix_auto: null }),
+        default: () => ({ pix: null, card: null, boleto: null, pix_auto: null, pixgo: null, vakinha: null }),
     },
     cajupay_credential_keys: { type: Array, default: () => [] },
     cajupay_gross_up_payout_fee: { type: Boolean, default: false },
@@ -187,7 +188,10 @@ const primaryCard = ref('');
 const primaryBoleto = ref('');
 const primaryPixAuto = ref('');
 const primaryWallet = ref('');
+const primaryPixgo = ref('');
+const primaryVakinha = ref('');
 const savingAcquirerOrder = ref(false);
+const INHERIT_PIX = '__inherit_pix__';
 const acquirerOrderMessage = ref(null);
 const acquirerOrderError = ref(false);
 
@@ -195,13 +199,26 @@ function gatewayActiveForPayments(g) {
     return g.is_connected && g.is_enabled !== false;
 }
 
+function gatewayCapabilityForMethod(method) {
+    return method === 'pixgo' || method === 'vakinha' ? 'pix' : method;
+}
+
 function connectedGatewaysForMethod(method) {
+    const capability = gatewayCapabilityForMethod(method);
     return (props.gateways || []).filter(
         (g) =>
             gatewayActiveForPayments(g) &&
             Array.isArray(g.methods) &&
-            g.methods.includes(method)
+            g.methods.includes(capability)
     );
+}
+
+function isInheritPixSelection(value) {
+    return String(value || '') === INHERIT_PIX;
+}
+
+function pixChannelInheritsPix(method) {
+    return method === 'pixgo' || method === 'vakinha';
 }
 
 function connectedCajuAccounts() {
@@ -274,6 +291,9 @@ function accountIdFromSelection(value) {
 }
 
 function selectionForMethod(method) {
+    if (pixChannelInheritsPix(method) && !(props.gateway_order?.[method] || []).length) {
+        return INHERIT_PIX;
+    }
     const options = priorityOptions(method);
     const values = options.map((option) => option.value);
     const first = (props.gateway_order?.[method] || [])[0];
@@ -296,6 +316,8 @@ function syncPrimaryFromProps() {
     primaryBoleto.value = selectionForMethod('boleto');
     primaryPixAuto.value = selectionForMethod('pix_auto');
     primaryWallet.value = selectionForMethod('wallet');
+    primaryPixgo.value = selectionForMethod('pixgo');
+    primaryVakinha.value = selectionForMethod('vakinha');
 }
 
 watch(
@@ -347,6 +369,8 @@ async function saveAcquirerOrder() {
             boleto: primaryBoleto.value,
             pix_auto: primaryPixAuto.value,
             wallet: primaryWallet.value,
+            pixgo: primaryPixgo.value,
+            vakinha: primaryVakinha.value,
         };
         const gateway_order = {
             pix: buildGatewayOrderList('pix', slugFromSelection(selections.pix)),
@@ -354,12 +378,20 @@ async function saveAcquirerOrder() {
             boleto: buildGatewayOrderList('boleto', slugFromSelection(selections.boleto)),
             pix_auto: buildGatewayOrderList('pix_auto', slugFromSelection(selections.pix_auto)),
             wallet: buildWalletOrder(slugFromSelection(selections.wallet)),
+            pixgo: isInheritPixSelection(selections.pixgo)
+                ? []
+                : buildGatewayOrderList('pixgo', slugFromSelection(selections.pixgo)),
+            vakinha: isInheritPixSelection(selections.vakinha)
+                ? []
+                : buildGatewayOrderList('vakinha', slugFromSelection(selections.vakinha)),
         };
         const cajupay_method_accounts = {
             pix: accountIdFromSelection(selections.pix),
             card: accountIdFromSelection(selections.card),
             boleto: accountIdFromSelection(selections.boleto),
             pix_auto: accountIdFromSelection(selections.pix_auto),
+            pixgo: isInheritPixSelection(selections.pixgo) ? null : accountIdFromSelection(selections.pixgo),
+            vakinha: isInheritPixSelection(selections.vakinha) ? null : accountIdFromSelection(selections.vakinha),
         };
         await axios.put(
             `${GATEWAYS_API_BASE.replace(/\/$/, '')}/order`,
@@ -1269,8 +1301,10 @@ function submitSettlement() {
                                     <p class="mt-1 max-w-2xl text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
                                         Defina qual adquirente entra primeiro em cada forma de pagamento. Com mais de
                                         uma conta CajuPay, escolha a conta de cada método — por exemplo, uma no PIX e
-                                        outra no cartão. Os demais adquirentes conectados seguem como redundância se o
-                                        principal falhar. Vendedor com conta CajuPay fixa continua nessa conta.
+                                        outra no cartão. PixGo e Vakinha podem ter adquirente próprio; se ficarem em
+                                        Seguir PIX à vista, usam a mesma prioridade do PIX. Os demais adquirentes
+                                        conectados seguem como redundância se o principal falhar. Vendedor com conta
+                                        CajuPay fixa continua nessa conta.
                                     </p>
                                 </div>
                             </div>
@@ -1324,6 +1358,80 @@ function submitSettlement() {
                                     class="mt-2 text-xs leading-snug text-zinc-500 dark:text-zinc-400"
                                 >
                                     Conecte um adquirente com PIX nos cartões acima para habilitar.
+                                </p>
+                            </div>
+
+                            <!-- PixGo -->
+                            <div
+                                class="group flex flex-col rounded-2xl border border-zinc-200/90 bg-gradient-to-b from-white to-zinc-50/80 p-4 shadow-sm transition hover:border-sky-500/25 hover:shadow-md dark:border-zinc-700 dark:from-zinc-900/90 dark:to-zinc-950/50 dark:hover:border-sky-500/20"
+                            >
+                                <div class="mb-4 flex items-start justify-between gap-2">
+                                    <div class="flex items-center gap-3">
+                                        <span
+                                            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/12 text-sky-600 ring-1 ring-sky-500/20 dark:bg-sky-400/10 dark:text-sky-400 dark:ring-sky-400/15"
+                                        >
+                                            <Zap class="h-5 w-5" stroke-width="2" aria-hidden="true" />
+                                        </span>
+                                        <div>
+                                            <p class="text-sm font-semibold text-zinc-900 dark:text-white">PixGo</p>
+                                            <p class="text-xs text-zinc-500 dark:text-zinc-400">Venda rápida PIX</p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <label class="sr-only" for="acq-primary-pixgo">Adquirente principal PixGo</label>
+                                <select
+                                    id="acq-primary-pixgo"
+                                    v-model="primaryPixgo"
+                                    class="w-full cursor-pointer rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm font-medium text-zinc-900 shadow-sm outline-none ring-zinc-950/5 transition focus:border-[var(--color-primary)] focus:ring-2 focus:ring-[var(--color-primary)]/20 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:ring-white/5"
+                                >
+                                    <option :value="INHERIT_PIX">Seguir PIX à vista</option>
+                                    <option
+                                        v-for="option in priorityOptions('pixgo')"
+                                        :key="option.value"
+                                        :value="option.value"
+                                    >
+                                        {{ option.label }}
+                                    </option>
+                                </select>
+                                <p class="mt-2 text-xs leading-snug text-zinc-500 dark:text-zinc-400">
+                                    Sem adquirente próprio, o PixGo usa a mesma prioridade do PIX à vista.
+                                </p>
+                            </div>
+
+                            <!-- Vakinha -->
+                            <div
+                                class="group flex flex-col rounded-2xl border border-zinc-200/90 bg-gradient-to-b from-white to-zinc-50/80 p-4 shadow-sm transition hover:border-rose-500/25 hover:shadow-md dark:border-zinc-700 dark:from-zinc-900/90 dark:to-zinc-950/50 dark:hover:border-rose-500/20"
+                            >
+                                <div class="mb-4 flex items-start justify-between gap-2">
+                                    <div class="flex items-center gap-3">
+                                        <span
+                                            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/12 text-rose-600 ring-1 ring-rose-500/20 dark:bg-rose-400/10 dark:text-rose-400 dark:ring-rose-400/15"
+                                        >
+                                            <HeartHandshake class="h-5 w-5" stroke-width="2" aria-hidden="true" />
+                                        </span>
+                                        <div>
+                                            <p class="text-sm font-semibold text-zinc-900 dark:text-white">Vakinha</p>
+                                            <p class="text-xs text-zinc-500 dark:text-zinc-400">Doação PIX</p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <label class="sr-only" for="acq-primary-vakinha">Adquirente principal Vakinha</label>
+                                <select
+                                    id="acq-primary-vakinha"
+                                    v-model="primaryVakinha"
+                                    class="w-full cursor-pointer rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm font-medium text-zinc-900 shadow-sm outline-none ring-zinc-950/5 transition focus:border-[var(--color-primary)] focus:ring-2 focus:ring-[var(--color-primary)]/20 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100 dark:ring-white/5"
+                                >
+                                    <option :value="INHERIT_PIX">Seguir PIX à vista</option>
+                                    <option
+                                        v-for="option in priorityOptions('vakinha')"
+                                        :key="option.value"
+                                        :value="option.value"
+                                    >
+                                        {{ option.label }}
+                                    </option>
+                                </select>
+                                <p class="mt-2 text-xs leading-snug text-zinc-500 dark:text-zinc-400">
+                                    Sem adquirente próprio, a Vakinha usa a mesma prioridade do PIX à vista.
                                 </p>
                             </div>
 

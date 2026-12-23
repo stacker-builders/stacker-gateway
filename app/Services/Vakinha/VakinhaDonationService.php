@@ -86,7 +86,7 @@ class VakinhaDonationService
             'gateway_id' => null,
             'payment_method' => 'pix',
             'sale_origin' => SaleOrigin::VAKINHA,
-            'cajupay_account_id' => app(CajuPayAccountResolver::class)->accountIdForPayment($tenantId, 'pix'),
+            'cajupay_account_id' => app(CajuPayAccountResolver::class)->accountIdForPayment($tenantId, 'vakinha'),
             'metadata' => $metadata,
         ]);
 

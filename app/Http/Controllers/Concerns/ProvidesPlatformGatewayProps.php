@@ -30,6 +30,8 @@ trait ProvidesPlatformGatewayProps
             'boleto' => GatewayRegistry::filterSlugsToAllowedAcquirers($gatewayOrder['boleto'] ?? []),
             'pix_auto' => GatewayRegistry::filterSlugsToAllowedAcquirers($gatewayOrder['pix_auto'] ?? []),
             'wallet' => self::walletGatewaySlugs($gatewayOrder['wallet'] ?? ($default['wallet'] ?? ['cajupay', 'stripe'])),
+            'pixgo' => GatewayRegistry::filterSlugsToAllowedAcquirers($gatewayOrder['pixgo'] ?? ($default['pixgo'] ?? [])),
+            'vakinha' => GatewayRegistry::filterSlugsToAllowedAcquirers($gatewayOrder['vakinha'] ?? ($default['vakinha'] ?? [])),
         ];
     }
 
