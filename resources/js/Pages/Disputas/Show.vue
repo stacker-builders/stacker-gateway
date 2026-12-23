@@ -70,6 +70,14 @@ function statusLabel(status) {
         <div class="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/60">
             <h1 class="text-lg font-semibold text-zinc-900 dark:text-white">Disputa MED — pedido #{{ dispute.order?.public_reference ?? dispute.order?.id }}</h1>
             <dl class="mt-4 grid gap-2 text-sm">
+                <div class="flex justify-between gap-4">
+                    <dt class="text-zinc-500">Cliente</dt>
+                    <dd class="text-right">{{ dispute.customer?.name || '—' }}</dd>
+                </div>
+                <div class="flex justify-between gap-4">
+                    <dt class="text-zinc-500">E-mail do cliente</dt>
+                    <dd class="break-all text-right">{{ dispute.customer?.email || '—' }}</dd>
+                </div>
                 <div v-if="dispute.reason" class="flex justify-between gap-4">
                     <dt class="text-zinc-500">Motivo</dt>
                     <dd class="text-right">{{ dispute.reason }}</dd>

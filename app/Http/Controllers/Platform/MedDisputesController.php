@@ -14,12 +14,15 @@ use App\Services\Med\MedResolutionService;
 use App\Services\Med\MedSellerDefenseService;
 use App\Services\Med\PlatformInfractionReportService;
 use App\Services\Bspay\BspayMedService;
+use App\Services\ChargebackDefensePdfService;
+use App\Services\PlatformAuditService;
 use App\Services\PushinPay\PushinPayMedService;
 use App\Services\Versell\VersellMedService;
 use App\Services\Woovi\WooviMedService;
 use App\Services\Xflow\XflowMedService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -146,6 +149,32 @@ class MedDisputesController extends Controller
         return response()->download($path, 'med-dossie-'.$dispute->id.'.pdf');
     }
 
+    public function exportChargebackDefense(
+        Request $request,
+        MedDispute $dispute,
+        ChargebackDefensePdfService $defense,
+    ): HttpResponse|RedirectResponse {
+        $dispute->loadMissing('order');
+        $order = $dispute->order;
+        if ($order === null) {
+            return back()->with('error', 'Esta disputa não tem pedido para emitir a contestação.');
+        }
+
+        PlatformAuditService::log('platform.dispute.chargeback_defense.exported', [
+            'dispute_id' => $dispute->id,
+            'order_id' => $order->id,
+            'user_id' => $order->user_id,
+        ], $request);
+
+        $filename = $defense->filename($order);
+        $binary = $defense->renderPdf($order);
+
+        return response($binary, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+        ]);
+    }
+
     public function submitDefense(Request $request, MedDispute $dispute): RedirectResponse
     {
         $validated = $request->validate([
@@ -267,6 +296,9 @@ class MedDisputesController extends Controller
             'resolved_at' => $dispute->resolved_at?->toIso8601String(),
             'resolution_note' => $dispute->resolution_note,
             'has_dossier' => $this->dossierService->isAvailable($dispute),
+            'contestacao_url' => $order
+                ? route('plataforma.disputas.contestacao', $dispute)
+                : null,
             'is_open' => $dispute->isOpen(),
             'defense_panel' => $this->defensePanel($dispute),
             'defense_via_acquirer_panel' => $this->defensePanel($dispute) !== null,
@@ -289,6 +321,10 @@ class MedDisputesController extends Controller
         if ($detail && $order) {
             $data['order']['email'] = $order->email;
             $data['order']['product_name'] = $order->product?->name;
+            $data['customer'] = [
+                'name' => $order->customerDisplayName(),
+                'email' => $order->customerDisplayEmail(),
+            ];
         }
 
         if ($detail && $dispute->resolvedBy) {

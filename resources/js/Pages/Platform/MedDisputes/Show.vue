@@ -1,5 +1,5 @@
 <script setup>
-import { useForm, usePage, Link, router } from '@inertiajs/vue3';
+import { useForm, usePage, Link } from '@inertiajs/vue3';
 import LayoutPlatform from '@/Layouts/LayoutPlatform.vue';
 import Button from '@/components/ui/Button.vue';
 
@@ -34,10 +34,6 @@ function submitDefense() {
         forceFormData: true,
         preserveScroll: true,
     });
-}
-
-function generateDossier() {
-    router.post(`/plataforma/disputas/${props.dispute.id}/gerar-dossie`, {}, { preserveScroll: true });
 }
 
 function statusLabel(status) {
@@ -81,6 +77,8 @@ function submitResolve() {
                 <div><span class="text-zinc-500">Origem:</span> {{ dispute.order_origin ?? '—' }}</div>
                 <div><span class="text-zinc-500">Fonte:</span> {{ dispute.acquirer_name ?? '—' }}</div>
                 <div><span class="text-zinc-500">Infoprodutor:</span> {{ dispute.tenant?.name }} ({{ dispute.tenant?.email }})</div>
+                <div><span class="text-zinc-500">Cliente:</span> {{ dispute.customer?.name || '—' }}</div>
+                <div><span class="text-zinc-500">E-mail do cliente:</span> {{ dispute.customer?.email || '—' }}</div>
                 <div>
                     <span class="text-zinc-500">Pedido:</span>
                     <a :href="`/plataforma/transacoes?status=all&q=${dispute.order?.id}`" class="text-[var(--color-primary)] hover:underline">
@@ -113,13 +111,12 @@ function submitResolve() {
             </p>
 
             <div class="mt-4 flex flex-wrap gap-2">
-                <Button type="button" variant="outline" @click="generateDossier">Gerar dossiê PDF</Button>
                 <a
-                    v-if="dispute.has_dossier"
-                    :href="`/plataforma/disputas/${dispute.id}/dossie`"
+                    v-if="dispute.contestacao_url"
+                    :href="dispute.contestacao_url"
                     class="inline-flex items-center rounded-lg border border-zinc-300 px-3 py-2 text-sm hover:bg-zinc-50 dark:border-zinc-600"
                 >
-                    Baixar dossiê
+                    Emitir contestação
                 </a>
             </div>
         </div>
@@ -134,13 +131,13 @@ function submitResolve() {
                 v-if="dispute.defense_panel === 'woovi'"
                 class="text-sm text-orange-900 dark:text-orange-200"
             >
-                A Woovi não recebe os arquivos por API. Use o texto do infoprodutor, baixe os anexos e o dossiê e protocole no painel da Woovi.
+                A Woovi não recebe os arquivos por API. Use o texto do infoprodutor, baixe os anexos e emita a contestação. Depois protocole no painel da Woovi.
             </p>
             <p
                 v-else-if="dispute.defense_panel === 'xflow'"
                 class="text-sm text-orange-900 dark:text-orange-200"
             >
-                A Xflow não recebe a defesa por API. Use o texto do infoprodutor, baixe os anexos e o dossiê e protocole no painel da Xflow.
+                A Xflow não recebe a defesa por API. Use o texto do infoprodutor, baixe os anexos e emita a contestação. Depois protocole no painel da Xflow.
             </p>
             <p
                 v-else-if="dispute.defense_panel === 'pushinpay'"
@@ -149,7 +146,7 @@ function submitResolve() {
                 A PushinPay recebe o texto por aqui. Baixe os anexos do infoprodutor e envie os arquivos no painel da PushinPay.
             </p>
             <p v-else class="text-sm text-zinc-600 dark:text-zinc-400">
-                O texto abaixo, os anexos do infoprodutor e o dossiê seguem juntos neste envio.
+                O texto abaixo e os anexos do infoprodutor seguem juntos neste envio. Emita a contestação para anexar a defesa em PDF.
             </p>
             <textarea
                 v-model="defenseForm.text"
