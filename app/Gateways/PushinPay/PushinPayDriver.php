@@ -53,11 +53,12 @@ class PushinPayDriver implements GatewayDriver
         }
         $baseUrl = $this->getBaseUrl($credentials);
         try {
-            $response = $this->http($token)->get($baseUrl . '/transactions', ['per_page' => 1]);
+            $response = $this->http($token)->get($baseUrl.'/transactions', ['per_page' => 1]);
 
             return $response->successful();
         } catch (\Throwable $e) {
             Log::debug('PushinPayDriver testConnection error', ['message' => $e->getMessage()]);
+
             return false;
         }
     }
@@ -88,7 +89,7 @@ class PushinPayDriver implements GatewayDriver
             'value' => $valueCentavos,
             'webhook_url' => $postbackUrl,
         ];
-        $response = $this->http($token)->post($baseUrl . '/pix/cashIn', $body);
+        $response = $this->http($token)->post($baseUrl.'/pix/cashIn', $body);
 
         if (! $response->successful()) {
             $message = $response->json('message', 'Não foi possível gerar o PIX.');
@@ -104,7 +105,7 @@ class PushinPayDriver implements GatewayDriver
                 'status' => $response->status(),
                 'message' => $message,
             ]);
-            throw new \RuntimeException('Pushin Pay: ' . trim((string) $message));
+            throw new \RuntimeException('Pushin Pay: '.trim((string) $message));
         }
 
         $data = $response->json();
@@ -154,13 +155,17 @@ class PushinPayDriver implements GatewayDriver
         if ($token === null) {
             return null;
         }
+        $cacheKey = 'pushinpay:tx-status:'.hash('sha256', $transactionId.'|'.$this->getBaseUrl($credentials).'|'.$token);
         $status = $this->fetchTransactionStatus($transactionId, $token, $this->getBaseUrl($credentials));
         if (is_string($status) && $status !== '') {
-            $cacheKey = 'pushinpay:tx-status:'.hash('sha256', $transactionId.'|'.$this->getBaseUrl($credentials).'|'.$token);
             Cache::put($cacheKey, $status, 60);
+
+            return $status;
         }
 
-        return $status;
+        $cached = Cache::get($cacheKey);
+
+        return is_string($cached) && $cached !== '' ? $cached : $status;
     }
 
     /**
@@ -500,7 +505,6 @@ class PushinPayDriver implements GatewayDriver
     }
 
     /**
-     * @param  mixed  $json
      * @return array<string, mixed>|null
      */
     private function unwrapInfraction(mixed $json): ?array
@@ -555,7 +559,7 @@ class PushinPayDriver implements GatewayDriver
     private function fetchTransactionStatus(string $transactionId, string $token, string $baseUrl): ?string
     {
         try {
-            $response = $this->http($token)->get($baseUrl . '/transactions/' . $transactionId);
+            $response = $this->http($token)->get($baseUrl.'/transactions/'.$transactionId);
 
             if (! $response->successful()) {
                 if ($response->status() === 404) {
@@ -565,6 +569,7 @@ class PushinPayDriver implements GatewayDriver
                     'transaction_id' => $transactionId,
                     'status' => $response->status(),
                 ]);
+
                 return null;
             }
             $data = $response->json();
@@ -582,12 +587,14 @@ class PushinPayDriver implements GatewayDriver
             if ($status === 'canceled' || $status === 'cancelled') {
                 return 'cancelled';
             }
+
             return 'pending';
         } catch (\Throwable $e) {
             Log::debug('PushinPayDriver getTransactionStatus error', [
                 'transaction_id' => $transactionId,
                 'message' => $e->getMessage(),
             ]);
+
             return null;
         }
     }

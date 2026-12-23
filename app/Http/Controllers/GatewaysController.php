@@ -112,7 +112,7 @@ class GatewaysController extends Controller
         $webhookHelp = null;
         if ($slug === 'pushinpay') {
             $webhookUrl = GatewayWebhookUrl::forGateway('pushinpay');
-            $webhookHelp = 'O sistema já envia esta URL em cada cobrança e em cada saque. Cadastre o token em Configurações › Integração › Webhooks: a Pushin Pay envia esse valor em x-pushinpay-token. Se a URL de MED estiver em Configurações › Webhooks, use o mesmo valor no Authorization desse cadastro. Sem o valor, o webhook responde 401. A consulta de status respeita 1 chamada por minuto. Saque PIX: a Pushin Pay só liquida chave vinculada ao CPF/CNPJ do titular da conta.';
+            $webhookHelp = 'O sistema já envia esta URL em cada cobrança e em cada saque. Cadastre o token em Configurações › Integração › Webhooks: a Pushin Pay envia esse valor em x-pushinpay-token. Se a URL de MED estiver em Configurações › Webhooks, use o mesmo valor no Authorization desse cadastro. Sem o valor, o webhook responde 401. A consulta automática de status respeita 1 chamada por minuto. O botão de confirmar pagamento consulta a API na hora. Saque PIX: a Pushin Pay só liquida chave vinculada ao CPF/CNPJ do titular da conta.';
         } elseif ($slug === 'spacepag') {
             $webhookUrl = GatewayWebhookUrl::forGateway('spacepag');
             $webhookHelp = 'Spacepag está oculto da ordem de cobrança padrão, mas o driver/webhook permanecem. Configure Webhook Secret (HMAC). Sem secret, callbacks retornam 401.';

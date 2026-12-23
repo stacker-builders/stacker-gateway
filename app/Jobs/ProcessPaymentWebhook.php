@@ -548,6 +548,9 @@ class ProcessPaymentWebhook implements ShouldQueue
             'reconcile_pending',
             'reconcile_mercadopago',
             'order_status_poll',
+            'api_status_poll',
+            'pixgo_status_poll',
+            'vakinha_status_poll',
         ], true);
     }
 

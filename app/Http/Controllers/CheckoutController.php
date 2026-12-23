@@ -8,14 +8,11 @@ use App\Events\OrderPending;
 use App\Events\OrderRejected;
 use App\Events\PixGenerated;
 use App\Gateways\GatewayRegistry;
-use App\Jobs\ProcessPaymentWebhook;
+use App\Gateways\Versell\VersellCredentials;
 use App\Models\CheckoutSession;
 use App\Models\Coupon;
 use App\Models\GatewayCredential;
-use App\Support\AffiliateOrderMetadata;
-use App\Support\CheckoutDisplayCurrency;
-use App\Support\GatewayPaymentCredentials;
-use App\Support\Rls\RlsContext;
+use App\Models\MetricsEvent;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -27,45 +24,46 @@ use App\Models\Subscription;
 use App\Models\SubscriptionPlan;
 use App\Models\User;
 use App\Services\AffiliateConversionPixels;
+use App\Services\Asaas\AsaasPixAutoService;
 use App\Services\BuyerAccountService;
+use App\Services\CajuPay\CajuPaySdkCheckoutService;
+use App\Services\Checkout\CheckoutAbuseGuard;
+use App\Services\CouponCheckoutService;
 use App\Services\EfiPixRecorrenteService;
 use App\Services\GeoIp;
-use App\Services\MinimumChargeService;
+use App\Services\LinaOpenx\LinaOpenxCheckoutService;
+use App\Services\LinaOpenx\LinaOpenxPixAutoService;
 use App\Services\Meta\MetaTrackingService;
 use App\Services\MetricsTracking\MetricsCaptureService;
-use App\Models\MetricsEvent;
+use App\Services\MinimumChargeService;
 use App\Services\PaymentService;
-use App\Services\SubscriptionRenewalService;
-use App\Services\CajuPay\CajuPaySdkCheckoutService;
 use App\Services\PhysicalProductAccess;
+use App\Services\PlatformCardInstallments;
 use App\Services\PushinPayPixRecorrenteService;
-use App\Services\Versell\VersellPixRecorrenteService;
-use App\Gateways\Versell\VersellCredentials;
 use App\Services\Shipping\CheckoutShippingHelper;
 use App\Services\Shipping\ShippingQuoteService;
 use App\Services\StorageService;
-use App\Services\Checkout\CheckoutAbuseGuard;
-use App\Services\CouponCheckoutService;
-use App\Services\Asaas\AsaasPixAutoService;
-use App\Services\LinaOpenx\LinaOpenxCheckoutService;
-use App\Services\LinaOpenx\LinaOpenxPixAutoService;
-use Illuminate\Support\Facades\Schema;
+use App\Services\SubscriptionRenewalService;
+use App\Services\Versell\VersellPixRecorrenteService;
+use App\Support\AffiliateOrderMetadata;
 use App\Support\CajuPayBrowserSdk;
 use App\Support\CardInstallments;
-use App\Services\PlatformCardInstallments;
 use App\Support\CheckoutCardContract;
+use App\Support\CheckoutDisplayCurrency;
 use App\Support\CheckoutPaymentConsumer;
 use App\Support\CheckoutTranslations;
 use App\Support\CheckoutTurnstileSettings;
+use App\Support\GatewayWebhookUrl;
 use App\Support\MoneyDecimal;
 use App\Support\PlatformCompanySettings;
+use App\Support\Rls\RlsContext;
 use App\Support\SafeUrl;
-use App\Support\GatewayWebhookUrl;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -3605,84 +3603,14 @@ class CheckoutController extends Controller
         }
 
         if ($order->status === 'pending') {
-            $gatewaySlug = (string) ($order->gateway ?: '');
-            $meta = is_array($order->metadata) ? $order->metadata : [];
-            $cajupaySessionToken = is_string($meta['cajupay_session_token'] ?? null) ? trim($meta['cajupay_session_token']) : '';
-            if ($cajupaySessionToken === '' && is_string($meta['cajupay_sdk_token'] ?? null)) {
-                $cajupaySessionToken = trim($meta['cajupay_sdk_token']);
-            }
-            if ($cajupaySessionToken === '' && is_string($stored['session_token'] ?? null)) {
-                $cajupaySessionToken = trim($stored['session_token']);
-            }
-            $isCajuPayCheckout = $gatewaySlug === 'cajupay'
-                || ($cajupaySessionToken !== '' && in_array($order->payment_method, ['card', 'apple_pay', 'google_pay'], true));
-
-            if ($isCajuPayCheckout && $cajupaySessionToken !== '') {
-                try {
-                    app(\App\Services\CajuPay\CajuPayCheckoutCompletionService::class)->tryCompleteFromPublicSession($order);
-                    $order->refresh();
-                } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Log::debug('CheckoutController orderStatus: falha poll CajuPay SDK', [
-                        'order_id' => $order->id,
-                        'error' => $e->getMessage(),
-                    ]);
-                }
-            } elseif ($gatewaySlug === 'linaopenx' || $order->payment_method === 'open_finance') {
-                try {
-                    app(LinaOpenxCheckoutService::class)->tryCompleteFromApi($order);
-                    $order->refresh();
-                } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Log::debug('CheckoutController orderStatus: falha poll Lina OpenX', [
-                        'order_id' => $order->id,
-                        'error' => $e->getMessage(),
-                    ]);
-                }
-            } elseif ($gatewaySlug === 'mercadopago') {
-                try {
-                    app(\App\Services\MercadoPago\MercadoPagoCheckoutCompletionService::class)->tryCompleteFromPaymentApi($order);
-                    $order->refresh();
-                } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Log::debug('CheckoutController orderStatus: falha poll Mercado Pago', [
-                        'order_id' => $order->id,
-                        'error' => $e->getMessage(),
-                    ]);
-                }
-            } elseif (! empty($order->gateway) && ! empty($order->gateway_id)) {
-                try {
-                    $credentials = GatewayPaymentCredentials::resolve($order->tenant_id, $gatewaySlug, $order);
-                    if ($credentials !== null) {
-                        $driver = GatewayRegistry::driver($gatewaySlug);
-                        $efiNeedsCert = $gatewaySlug === 'efi' && empty($credentials['certificate_path'] ?? '');
-                        if ($driver && ! $efiNeedsCert) {
-                            $statusLookupId = (string) $order->gateway_id;
-                            if ($gatewaySlug === 'cajupay' && $cajupaySessionToken !== '') {
-                                $statusLookupId = $cajupaySessionToken;
-                            }
-                            $apiStatus = $driver->getTransactionStatus($statusLookupId, $credentials);
-                            if ($apiStatus === 'paid') {
-                                $dispatchId = (string) ($order->gateway_id ?: $statusLookupId);
-                                ProcessPaymentWebhook::dispatchSync(
-                                    $gatewaySlug,
-                                    $dispatchId,
-                                    $gatewaySlug === 'cajupay' ? 'checkout.payment.paid' : 'order.paid',
-                                    'paid',
-                                    [
-                                        'source' => 'order_status_poll',
-                                        'webhook_source' => $gatewaySlug === 'cajupay' ? 'cajupay_public_session_poll' : '',
-                                    ]
-                                );
-                                $order->refresh();
-                            }
-                        }
-                    }
-                } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Log::debug('CheckoutController orderStatus: falha ao consultar status no gateway', [
-                        'order_id' => $order->id,
-                        'gateway' => $gatewaySlug,
-                        'error' => $e->getMessage(),
-                    ]);
-                }
-            }
+            $freshLookup = filter_var($request->query('refresh'), FILTER_VALIDATE_BOOLEAN);
+            app(\App\Services\PendingOrderGatewaySync::class)->tryComplete(
+                $order,
+                $freshLookup,
+                $stored,
+                'order_status_poll',
+            );
+            $order->refresh();
         }
 
         $status = $order->status;

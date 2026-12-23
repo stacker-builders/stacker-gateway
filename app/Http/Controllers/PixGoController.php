@@ -2,9 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Gateways\GatewayRegistry;
-use App\Jobs\ProcessPaymentWebhook;
-use App\Support\GatewayPaymentCredentials;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\MerchantOperationalGuard;
@@ -108,7 +105,13 @@ class PixGoController extends Controller
         }
 
         if ($order->status === 'pending') {
-            $this->pollGatewayStatus($order);
+            $freshLookup = filter_var($request->query('refresh'), FILTER_VALIDATE_BOOLEAN);
+            app(\App\Services\PendingOrderGatewaySync::class)->tryComplete(
+                $order,
+                $freshLookup,
+                [],
+                'pixgo_status_poll',
+            );
             $order->refresh();
         }
 
@@ -157,46 +160,5 @@ class PixGoController extends Controller
         }
 
         return $resolved;
-    }
-
-    private function pollGatewayStatus(Order $order): void
-    {
-        $gatewaySlug = is_string($order->gateway) ? $order->gateway : '';
-        $transactionId = is_string($order->gateway_id) ? $order->gateway_id : (string) $order->gateway_id;
-
-        if ($gatewaySlug === '' || $transactionId === '') {
-            return;
-        }
-
-        try {
-            $credentials = GatewayPaymentCredentials::resolve($order->tenant_id, $gatewaySlug, $order);
-            if ($credentials === null) {
-                return;
-            }
-
-            $driver = GatewayRegistry::driver($gatewaySlug);
-            $efiNeedsCert = $gatewaySlug === 'efi' && empty($credentials['certificate_path'] ?? '');
-
-            if (! $driver || $efiNeedsCert) {
-                return;
-            }
-
-            $apiStatus = $driver->getTransactionStatus($transactionId, $credentials);
-
-            if ($apiStatus === 'paid') {
-                ProcessPaymentWebhook::dispatchSync(
-                    $gatewaySlug,
-                    $transactionId,
-                    $gatewaySlug === 'cajupay' ? 'checkout.payment.paid' : 'order.paid',
-                    'paid',
-                    [
-                        'source' => 'pixgo_status_poll',
-                        'webhook_source' => $gatewaySlug === 'cajupay' ? 'pixgo_status_poll' : '',
-                    ]
-                );
-            }
-        } catch (\Throwable) {
-            // polling silencioso
-        }
     }
 }

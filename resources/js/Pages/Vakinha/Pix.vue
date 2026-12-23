@@ -51,6 +51,7 @@ async function checkStatus() {
 
 onMounted(() => {
     if (status.value !== 'completed') {
+        checkStatus();
         pollInterval = setInterval(checkStatus, 2500);
     } else if (props.campaign_slug) {
         router.visit(`/vakinha/${props.campaign_slug}/obrigado`);

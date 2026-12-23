@@ -19,12 +19,21 @@ final class PaymentWebhookDispatcher
         $job = new ProcessPaymentWebhook($gatewaySlug, $transactionId, $event, $mappedStatus, $payload);
         $job->onQueue((string) config('queue.webhooks_inbound_queue', 'webhooks-inbound'));
 
-        if (config('getfy.api.inbound_webhooks_async', true) && config('queue.default') !== 'sync') {
-            dispatch($job);
+        if (self::shouldProcessImmediately($gatewaySlug)) {
+            dispatch_sync($job);
 
             return;
         }
 
-        dispatch_sync($job);
+        dispatch($job);
+    }
+
+    private static function shouldProcessImmediately(string $gatewaySlug): bool
+    {
+        if (in_array($gatewaySlug, ['okto', 'pushinpay'], true)) {
+            return true;
+        }
+
+        return ! config('getfy.api.inbound_webhooks_async', true) || config('queue.default') === 'sync';
     }
 }

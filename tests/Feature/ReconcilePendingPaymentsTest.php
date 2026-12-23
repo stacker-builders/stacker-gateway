@@ -11,6 +11,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class ReconcilePendingPaymentsTest extends TestCase
@@ -152,8 +153,91 @@ class ReconcilePendingPaymentsTest extends TestCase
 
         $this->assertSame('pending', $disconnected->fresh()->status);
         $this->assertSame('completed', $live->fresh()->status);
+        $output = Artisan::output();
+        $this->assertStringContainsString('Checados: 1', $output);
+        $this->assertStringContainsString('Sem credencial: 0', $output);
+    }
+
+    public function test_gateway_filter_reconciles_only_the_requested_acquirer(): void
+    {
+        Event::fake();
+
+        GatewayRegistry::register([
+            'slug' => 'fake',
+            'name' => 'Fake',
+            'image' => '',
+            'methods' => ['pix'],
+            'scope' => 'national',
+            'signup_url' => '',
+            'driver' => FakeGatewayDriver::class,
+            'credential_keys' => [],
+        ]);
+
+        $user = User::factory()->create();
+        $product = $this->createTestProduct(['tenant_id' => $user->id]);
+
+        $okto = Order::create([
+            'tenant_id' => $user->id,
+            'user_id' => $user->id,
+            'product_id' => $product->id,
+            'status' => 'pending',
+            'amount' => 10.00,
+            'email' => $user->email,
+            'gateway' => 'okto',
+            'gateway_id' => 'okto-filter-1',
+            'metadata' => [],
+        ]);
+        $other = Order::create([
+            'tenant_id' => $user->id,
+            'user_id' => $user->id,
+            'product_id' => $product->id,
+            'status' => 'pending',
+            'amount' => 10.00,
+            'email' => $user->email,
+            'gateway' => 'fake',
+            'gateway_id' => 'tx_1',
+            'metadata' => [],
+        ]);
+
+        Http::fake([
+            'demo-pix.oktopay.eu/transactions/status' => Http::response([
+                'id' => 'okto-filter-1',
+                'status' => 'paid',
+                'type' => 'deposit',
+            ], 200),
+        ]);
+
+        $oktoCredential = GatewayCredential::create([
+            'tenant_id' => null,
+            'gateway_slug' => 'okto',
+            'credentials' => '',
+            'is_connected' => true,
+        ]);
+        $oktoCredential->setEncryptedCredentials([
+            'access_token' => 'okto-token-test',
+            'sandbox' => true,
+        ]);
+        $oktoCredential->save();
+
+        $fakeCredential = GatewayCredential::create([
+            'tenant_id' => null,
+            'gateway_slug' => 'fake',
+            'credentials' => '',
+            'is_connected' => true,
+        ]);
+        $fakeCredential->setEncryptedCredentials(['k' => 'v']);
+        $fakeCredential->save();
+
+        Artisan::call('payments:reconcile-pending', [
+            '--limit' => 10,
+            '--days' => 30,
+            '--min-age-minutes' => 0,
+            '--gateway' => 'okto',
+        ]);
+
+        $this->assertSame('completed', $okto->fresh()->status);
+        $this->assertSame('pending', $other->fresh()->status);
         $this->assertStringContainsString('Checados: 1', Artisan::output());
-        $this->assertStringContainsString('Sem credencial: 0', Artisan::output());
     }
 }
 

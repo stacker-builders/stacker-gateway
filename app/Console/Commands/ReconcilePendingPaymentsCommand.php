@@ -17,7 +17,8 @@ class ReconcilePendingPaymentsCommand extends Command
                             {--limit=200 : Máximo de pedidos para checar por execução}
                             {--days=30 : Considerar pedidos criados nos últimos X dias}
                             {--min-age-minutes=2 : Não checar pedidos atualizados muito recentemente}
-                            {--source= : Filtrar por metadata.source (ex.: pixgo)}';
+                            {--source= : Filtrar por metadata.source (ex.: pixgo)}
+                            {--gateway= : Filtrar por slug do adquirente (ex.: okto,pushinpay)}';
 
     protected $description = 'Reconfirma pagamentos pendentes no gateway e aprova automaticamente quando liquidado.';
 
@@ -27,6 +28,7 @@ class ReconcilePendingPaymentsCommand extends Command
         $days = max(1, (int) $this->option('days'));
         $minAgeMinutes = max(0, (int) $this->option('min-age-minutes'));
         $sourceFilter = trim((string) $this->option('source'));
+        $gatewayFilter = trim((string) $this->option('gateway'));
 
         $query = Order::query()
             ->where('status', 'pending')
@@ -38,6 +40,13 @@ class ReconcilePendingPaymentsCommand extends Command
 
         if ($sourceFilter !== '') {
             $query->where('metadata->source', $sourceFilter);
+        }
+
+        if ($gatewayFilter !== '') {
+            $gatewaySlugs = array_values(array_filter(array_map('trim', explode(',', $gatewayFilter))));
+            if ($gatewaySlugs !== []) {
+                $query->whereIn('gateway', $gatewaySlugs);
+            }
         }
 
         if ($minAgeMinutes > 0) {
@@ -63,6 +72,7 @@ class ReconcilePendingPaymentsCommand extends Command
         foreach ($orders as $order) {
             if ($this->isPastReconcileWindow($order)) {
                 $skipped++;
+
                 continue;
             }
 
@@ -77,12 +87,14 @@ class ReconcilePendingPaymentsCommand extends Command
                     'reason' => 'missing_gateway_or_id',
                     'gateway' => $gatewaySlug,
                 ]);
+
                 continue;
             }
 
             $tenantId = $order->tenant_id !== null ? (int) $order->tenant_id : null;
             if (! GatewayCredential::indexHasActivePaymentCredential($activeCredentials, $tenantId, $gatewaySlug)) {
                 $skippedCredential++;
+
                 continue;
             }
 
@@ -96,6 +108,7 @@ class ReconcilePendingPaymentsCommand extends Command
                     'gateway' => $gatewaySlug,
                     'tenant_id' => $order->tenant_id,
                 ]);
+
                 continue;
             }
 
@@ -107,6 +120,7 @@ class ReconcilePendingPaymentsCommand extends Command
                     'reason' => 'driver_missing',
                     'gateway' => $gatewaySlug,
                 ]);
+
                 continue;
             }
 
@@ -131,6 +145,7 @@ class ReconcilePendingPaymentsCommand extends Command
                 }
                 ProcessPaymentWebhook::dispatchSync($gatewaySlug, $transactionId, $paidEvent, 'paid', $paidPayload);
                 $paid++;
+
                 continue;
             }
 
@@ -139,6 +154,7 @@ class ReconcilePendingPaymentsCommand extends Command
                     'source' => 'reconcile_pending',
                 ]);
                 $cancelled++;
+
                 continue;
             }
 

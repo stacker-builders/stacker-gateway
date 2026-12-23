@@ -134,11 +134,13 @@ function onPageHideBeacon() {
 
 let orderStatusInFlight = false;
 
-async function checkOrderStatus() {
+async function checkOrderStatus(refresh = false) {
     if (orderStatusInFlight) return { status: status.value || 'pending' };
     orderStatusInFlight = true;
     try {
-        const { data } = await axios.get('/checkout/order-status', { params: { token: props.token } });
+        const { data } = await axios.get('/checkout/order-status', {
+            params: { token: props.token, refresh: refresh ? 1 : undefined },
+        });
         if (data.status === 'completed') {
             status.value = 'completed';
             confirmFeedback.value = 'Pagamento aprovado! Redirecionando...';
@@ -159,7 +161,7 @@ async function checkOrderStatus() {
 function onConfirmPayment() {
     confirmChecking.value = true;
     confirmFeedback.value = 'Aguardando...';
-    checkOrderStatus().then((data) => {
+    checkOrderStatus(true).then((data) => {
         confirmChecking.value = false;
         if (data.status !== 'completed') {
             confirmFeedback.value = 'Ainda aguardando. O pagamento é confirmado automaticamente.';
@@ -202,6 +204,7 @@ onMounted(() => {
     confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 } });
     updateTimer();
     timerInterval = setInterval(updateTimer, 1000);
+    checkOrderStatus();
     pollInterval = setInterval(() => {
         if (status.value === 'completed') return;
         checkOrderStatus();
