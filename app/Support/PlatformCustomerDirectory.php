@@ -35,14 +35,14 @@ final class PlatformCustomerDirectory
     public const NOT_INFORMED = 'Não informado';
 
     /**
-     * Base da listagem/export: usuários com pelo menos uma compra concluída.
+     * Base da listagem/export: usuários com compra paga ou pedido em MED.
      *
      * @return Builder<User>
      */
     public static function listingQuery(?string $search = null): Builder
     {
         $query = User::query()
-            ->whereHas('orders', fn ($q) => $q->where('status', self::STATUS_COMPLETED))
+            ->whereHas('orders', fn ($q) => $q->whereIn('status', [self::STATUS_COMPLETED, self::STATUS_DISPUTED]))
             ->withCount([
                 'orders as purchases_count' => fn ($q) => $q->where('status', self::STATUS_COMPLETED),
                 'orders as purchases_pending_count' => fn ($q) => $q->where('status', self::STATUS_PENDING),

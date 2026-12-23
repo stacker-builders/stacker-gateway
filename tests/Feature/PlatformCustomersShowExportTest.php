@@ -2,18 +2,31 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\EnsureInstalled;
+use App\Http\Middleware\EnsureStackerLicense;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\PlatformAuditLog;
 use App\Models\User;
 use App\Support\Csv;
 use App\Support\PlatformCustomerDirectory;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class PlatformCustomersShowExportTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutMiddleware([
+            EnsureInstalled::class,
+            EnsureStackerLicense::class,
+            ValidateCsrfToken::class,
+        ]);
+    }
+
     private function platformAdmin(): User
     {
         return User::factory()->create([
@@ -224,6 +237,38 @@ class PlatformCustomersShowExportTest extends TestCase
             ->assertInertia(fn ($page) => $page
                 ->where('filters.status', 'pending')
                 ->has('orders.data', 3)
+            );
+    }
+
+    public function test_index_keeps_customer_whose_only_order_is_in_med(): void
+    {
+        $admin = $this->platformAdmin();
+        ['customer' => $customer, 'order' => $order] = $this->customerWithCompletedOrder([
+            'name' => 'Cliente MED',
+            'email' => 'cliente.med.lista@example.com',
+        ], [
+            'status' => 'disputed',
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('plataforma.clientes.index', ['q' => 'cliente.med.lista']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Platform/Customers/Index')
+                ->has('users.data', 1)
+                ->where('users.data.0.id', $customer->id)
+                ->where('users.data.0.email', 'cliente.med.lista@example.com')
+            );
+
+        $this->actingAs($admin)
+            ->get(route('plataforma.clientes.show', $customer))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Platform/Customers/Show')
+                ->where('customer.id', $customer->id)
+                ->where('summary.disputed_count', 1)
+                ->where('orders.data.0.id', $order->id)
+                ->where('orders.data.0.status', 'disputed')
             );
     }
 
