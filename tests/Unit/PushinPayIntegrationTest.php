@@ -69,6 +69,25 @@ class PushinPayIntegrationTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_refresh_status_lookup_bypasses_pending_cache(): void
+    {
+        Cache::flush();
+        Http::fake([
+            'api.pushinpay.com.br/api/transactions/tx-2' => Http::sequence()
+                ->push(['status' => 'pending'], 200)
+                ->push(['status' => 'paid'], 200),
+        ]);
+
+        $driver = new PushinPayDriver;
+        $credentials = ['api_token' => 'tok', 'sandbox' => false];
+        $this->assertSame('pending', $driver->getTransactionStatus('tx-2', $credentials));
+        $this->assertSame('pending', $driver->getTransactionStatus('tx-2', $credentials));
+        $this->assertSame('paid', $driver->refreshTransactionStatus('tx-2', $credentials));
+        $this->assertSame('paid', $driver->getTransactionStatus('tx-2', $credentials));
+
+        Http::assertSentCount(2);
+    }
+
     public function test_pix_below_minimum_is_rejected(): void
     {
         Http::fake();

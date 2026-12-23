@@ -134,6 +134,7 @@ onMounted(() => {
     if (status.value === 'completed') return;
     updateTimer();
     timerInterval = setInterval(updateTimer, 1000);
+    checkStatus();
     pollInterval = setInterval(() => {
         if (status.value !== 'pending') return;
         checkStatus();

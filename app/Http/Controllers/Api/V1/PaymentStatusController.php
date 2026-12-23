@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-use App\Models\ApiWebhookDelivery;
 use App\Models\Order;
 use App\Services\Api\ApiAuthContext;
 use App\Services\ApiPixAccess;
@@ -60,6 +59,16 @@ class PaymentStatusController extends Controller
 
         if (! $orderModel) {
             return response()->json(['message' => 'Pedido não encontrado.'], 404);
+        }
+
+        if ($orderModel->status === 'pending') {
+            app(\App\Services\PendingOrderGatewaySync::class)->tryComplete(
+                $orderModel,
+                false,
+                [],
+                'api_status_poll',
+            );
+            $orderModel->refresh();
         }
 
         return response()->json($this->serializeOrder($orderModel));
