@@ -22,6 +22,7 @@ final class PixPayerFromWebhook
         $extracted = match ($gatewaySlug) {
             'okto' => self::fromOkto($payload),
             'pushinpay' => self::fromPushinPay($payload),
+            'woovi' => self::fromWoovi($payload),
             default => null,
         };
 
@@ -60,11 +61,129 @@ final class PixPayerFromWebhook
             $changed = true;
         }
 
-        if (! $changed) {
+        if ($changed) {
+            $order->update(['metadata' => $meta]);
+            $order->refresh();
+        }
+
+        self::applyPlaceholderCustomerIdentity($order);
+    }
+
+    public static function applyPlaceholderCustomerIdentity(Order $order): void
+    {
+        if (! $order->isPixGoSale() && ! $order->isVakinhaSale()) {
             return;
         }
 
-        $order->update(['metadata' => $meta]);
+        $meta = is_array($order->metadata) ? $order->metadata : [];
+        $payerName = trim((string) ($meta[self::META_NAME] ?? ''));
+        $payerDocument = BrazilianDocuments::digits((string) ($meta[self::META_DOCUMENT] ?? ''));
+        $updates = [];
+
+        if ($payerName !== '' && self::customerNameIsPlaceholder($order, $meta)) {
+            $meta['consumer_name'] = $payerName;
+            $meta['customer_name'] = $payerName;
+            $updates['metadata'] = $meta;
+        }
+
+        if ($payerDocument !== '' && self::customerCpfIsPlaceholder($order, $meta)) {
+            $updates['cpf'] = $payerDocument;
+        }
+
+        if ($updates === []) {
+            return;
+        }
+
+        $order->update($updates);
+    }
+
+    public static function customerNameForDisplay(Order $order, ?string $currentName): ?string
+    {
+        $currentName = trim((string) $currentName);
+        $meta = is_array($order->metadata) ? $order->metadata : [];
+        $payerName = trim((string) ($meta[self::META_NAME] ?? ''));
+
+        if (($order->isPixGoSale() || $order->isVakinhaSale()) && $payerName !== '' && self::customerNameIsPlaceholder($order, $meta, $currentName)) {
+            return $payerName;
+        }
+
+        return $currentName !== '' ? $currentName : null;
+    }
+
+    public static function customerDocumentForDisplay(Order $order): ?string
+    {
+        $current = BrazilianDocuments::digits((string) ($order->cpf ?? ''));
+        $meta = is_array($order->metadata) ? $order->metadata : [];
+        $payerDocument = BrazilianDocuments::digits((string) ($meta[self::META_DOCUMENT] ?? ''));
+
+        if (($order->isPixGoSale() || $order->isVakinhaSale()) && $payerDocument !== '' && self::customerCpfIsPlaceholder($order, $meta)) {
+            return PlatformCustomerDirectory::formatCpf($payerDocument) ?? $payerDocument;
+        }
+
+        $raw = trim((string) ($order->cpf ?? ''));
+
+        return $raw !== '' ? $raw : null;
+    }
+
+    public static function customerEmailForDisplay(Order $order): ?string
+    {
+        $email = trim((string) ($order->email ?? ''));
+        if ($email === '') {
+            return null;
+        }
+
+        $meta = is_array($order->metadata) ? $order->metadata : [];
+        if ($order->isPixGoSale() && self::pixGoEmailIsPlaceholder($email, $meta)) {
+            return null;
+        }
+
+        return $email;
+    }
+
+    /**
+     * @param  array<string, mixed>  $meta
+     */
+    private static function customerNameIsPlaceholder(Order $order, array $meta, ?string $currentName = null): bool
+    {
+        $name = trim((string) ($currentName ?? ($meta['consumer_name'] ?? $meta['customer_name'] ?? '')));
+
+        if ($order->isVakinhaSale()) {
+            return $name === '';
+        }
+
+        if (array_key_exists('pixgo_placeholder_name', $meta)) {
+            return filter_var($meta['pixgo_placeholder_name'], FILTER_VALIDATE_BOOLEAN);
+        }
+
+        return $name === '' || FakeConsumerData::isGeneratedName($name);
+    }
+
+    /**
+     * @param  array<string, mixed>  $meta
+     */
+    private static function customerCpfIsPlaceholder(Order $order, array $meta): bool
+    {
+        if ($order->isVakinhaSale()) {
+            return BrazilianDocuments::digits((string) ($order->cpf ?? '')) === '';
+        }
+
+        if (array_key_exists('pixgo_placeholder_cpf', $meta)) {
+            return filter_var($meta['pixgo_placeholder_cpf'], FILTER_VALIDATE_BOOLEAN);
+        }
+
+        return BrazilianDocuments::digits((string) ($order->cpf ?? '')) === '';
+    }
+
+    /**
+     * @param  array<string, mixed>  $meta
+     */
+    private static function pixGoEmailIsPlaceholder(string $email, array $meta): bool
+    {
+        if (array_key_exists('pixgo_placeholder_email', $meta)) {
+            return filter_var($meta['pixgo_placeholder_email'], FILTER_VALIDATE_BOOLEAN);
+        }
+
+        return str_ends_with(strtolower($email), '@pixgo.local');
     }
 
     /**
@@ -115,6 +234,51 @@ final class PixPayerFromWebhook
             'name' => self::normalizeName($source['payer_name'] ?? null),
             'document' => self::normalizeDocument($source['payer_national_registration'] ?? null),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array{name: ?string, document: ?string}
+     */
+    private static function fromWoovi(array $payload): array
+    {
+        $candidates = [
+            data_get($payload, 'payer'),
+            data_get($payload, 'charge.payer'),
+            data_get($payload, 'pix.payer'),
+            data_get($payload, 'pix.charge.payer'),
+            data_get($payload, 'pix.debitParty.holder'),
+            data_get($payload, 'debitParty.holder'),
+        ];
+
+        foreach ($candidates as $node) {
+            if (! is_array($node)) {
+                continue;
+            }
+
+            $name = self::normalizeName($node['name'] ?? null);
+            $document = self::normalizeDocument(self::wooviTaxId($node['taxID'] ?? $node['taxId'] ?? null));
+            if ($name !== null || $document !== null) {
+                return [
+                    'name' => $name,
+                    'document' => $document,
+                ];
+            }
+        }
+
+        return [
+            'name' => null,
+            'document' => null,
+        ];
+    }
+
+    private static function wooviTaxId(mixed $taxId): mixed
+    {
+        if (is_array($taxId)) {
+            return $taxId['taxID'] ?? $taxId['taxId'] ?? $taxId['tax_id'] ?? null;
+        }
+
+        return $taxId;
     }
 
     private static function normalizeName(mixed $value): ?string

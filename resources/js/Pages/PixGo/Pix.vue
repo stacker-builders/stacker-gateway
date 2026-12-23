@@ -31,8 +31,10 @@ const props = defineProps({
 const status = ref(props.status === 'completed' ? 'completed' : 'pending');
 const copyButtonText = ref('Copiar');
 const feedback = ref('');
+const confirmChecking = ref(false);
 let pollInterval = null;
 let timerInterval = null;
+let statusInFlight = false;
 
 const endTime = computed(() => (props.created_at + props.expiry_seconds) * 1000);
 const timeLeft = ref(props.expiry_seconds);
@@ -70,9 +72,13 @@ function updateTimer() {
     }
 }
 
-async function checkStatus() {
+async function checkStatus(refresh = false) {
+    if (statusInFlight) return { status: status.value || 'pending' };
+    statusInFlight = true;
     try {
-        const { data } = await axios.get('/pixgo/status', { params: { token: props.token } });
+        const { data } = await axios.get('/pixgo/status', {
+            params: { token: props.token, refresh: refresh ? 1 : undefined },
+        });
         if (data.status === 'completed') {
             status.value = 'completed';
             feedback.value = 'Pagamento confirmado!';
@@ -92,7 +98,20 @@ async function checkStatus() {
         return data;
     } catch {
         return { status: 'pending' };
+    } finally {
+        statusInFlight = false;
     }
+}
+
+function onConfirmPayment() {
+    confirmChecking.value = true;
+    feedback.value = 'Aguardando...';
+    checkStatus(true).then((data) => {
+        confirmChecking.value = false;
+        if (data.status !== 'completed' && status.value !== 'expired') {
+            feedback.value = 'Ainda aguardando. O pagamento é confirmado automaticamente.';
+        }
+    });
 }
 
 async function copyPixCode() {
@@ -238,7 +257,17 @@ onUnmounted(() => {
                     </button>
                 </div>
 
-                <p class="mt-8 animate-pulse text-center text-sm text-zinc-500">
+                <button
+                    type="button"
+                    class="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-70"
+                    :disabled="confirmChecking || status === 'completed'"
+                    @click="onConfirmPayment"
+                >
+                    <Check class="h-4 w-4" />
+                    {{ confirmChecking ? 'Verificando...' : 'Confirmar pagamento' }}
+                </button>
+
+                <p class="mt-4 animate-pulse text-center text-sm text-zinc-500">
                     Aguardando confirmação do pagamento…
                 </p>
                 <p v-if="feedback" class="mt-2 text-center text-sm text-[var(--color-primary)]">{{ feedback }}</p>

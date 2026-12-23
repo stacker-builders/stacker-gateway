@@ -268,7 +268,9 @@ class TransactionsController extends Controller
             ? route('plataforma.clientes.show', ['user' => $customerId])
             : null;
         $arr['customer_name'] = $this->customerDisplayName($o, $meta);
-        $arr['customer_email'] = $o->user?->email ?? $o->email ?? '—';
+        $arr['customer_email'] = $o->user?->email ?? PixPayerFromWebhook::customerEmailForDisplay($o) ?? '—';
+        $arr['email'] = PixPayerFromWebhook::customerEmailForDisplay($o) ?? ($arr['email'] ?? null);
+        $arr['cpf'] = PixPayerFromWebhook::customerDocumentForDisplay($o) ?? ($arr['cpf'] ?? null);
         $arr = array_merge($arr, PixPayerFromWebhook::displayFieldsFromOrder($o));
         $affiliate = $o->resolvedAffiliateContact();
         $arr['is_affiliate_sale'] = $o->isAffiliateSale();
@@ -309,8 +311,9 @@ class TransactionsController extends Controller
         }
 
         $informed = trim((string) ($meta['consumer_name'] ?? $meta['customer_name'] ?? ''));
+        $display = PixPayerFromWebhook::customerNameForDisplay($o, $informed !== '' ? $informed : null);
 
-        return $informed !== '' ? $informed : '—';
+        return $display !== null && $display !== '' ? $display : '—';
     }
 
     /**
