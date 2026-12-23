@@ -9,6 +9,7 @@ use App\Models\ApiApplication;
 use App\Models\GatewayCredential;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\PixGoAccess;
 use App\Support\ApiScopes;
 use App\Support\PaymentWebhookDispatcher;
 use Illuminate\Support\Facades\Cache;
@@ -66,6 +67,107 @@ class PendingPixGatewayPollTest extends TestCase
             ->assertJsonPath('status', 'pending');
 
         $this->getJson('/checkout/order-status?token='.$token.'&refresh=1')
+            ->assertOk()
+            ->assertJsonPath('status', 'completed');
+
+        $this->assertSame('completed', $order->fresh()->status);
+        Http::assertSentCount(2);
+    }
+
+    public function test_pixgo_confirm_refresh_completes_pushinpay_even_with_pending_cache(): void
+    {
+        Cache::flush();
+        PixGoAccess::setEnabled(true);
+        $this->seedPushinPayCredential();
+
+        $seller = User::factory()->create(['role' => User::ROLE_INFOPRODUTOR]);
+        $seller->forceFill([
+            'tenant_id' => $seller->id,
+            'kyc_status' => User::KYC_APPROVED,
+            'account_status' => 'approved',
+        ])->save();
+        $product = $this->createTestProduct(['tenant_id' => $seller->id]);
+        $transactionId = 'pushin-pixgo-1';
+
+        $order = Order::create([
+            'tenant_id' => $seller->id,
+            'user_id' => $seller->id,
+            'product_id' => $product->id,
+            'status' => 'pending',
+            'amount' => 19.90,
+            'email' => 'buyer@test.com',
+            'gateway' => 'pushinpay',
+            'gateway_id' => $transactionId,
+            'payment_method' => 'pix',
+            'metadata' => ['source' => 'pixgo'],
+        ]);
+
+        Http::fake([
+            'api.pushinpay.com.br/api/transactions/'.$transactionId => Http::sequence()
+                ->push(['id' => $transactionId, 'status' => 'created'], 200)
+                ->push(['id' => $transactionId, 'status' => 'paid'], 200),
+        ]);
+
+        $token = 'pixgo-poll-token';
+        Cache::put('pixgo.charge.'.$token, [
+            'order_id' => $order->id,
+            'tenant_id' => $seller->id,
+        ], now()->addHour());
+
+        $this->actingAs($seller)
+            ->getJson('/pixgo/status?token='.$token)
+            ->assertOk()
+            ->assertJsonPath('status', 'pending');
+
+        $this->actingAs($seller)
+            ->getJson('/pixgo/status?token='.$token.'&refresh=1')
+            ->assertOk()
+            ->assertJsonPath('status', 'completed');
+
+        $this->assertSame('completed', $order->fresh()->status);
+        Http::assertSentCount(2);
+    }
+
+    public function test_vakinha_confirm_refresh_completes_pushinpay_even_with_pending_cache(): void
+    {
+        Cache::flush();
+        $this->seedPushinPayCredential();
+
+        $user = User::factory()->create(['tenant_id' => 1]);
+        $product = $this->createTestProduct(['tenant_id' => 1]);
+        $transactionId = 'pushin-vakinha-1';
+
+        $order = Order::create([
+            'tenant_id' => 1,
+            'user_id' => $user->id,
+            'product_id' => $product->id,
+            'status' => 'pending',
+            'amount' => 10,
+            'email' => 'donor@test.com',
+            'gateway' => 'pushinpay',
+            'gateway_id' => $transactionId,
+            'payment_method' => 'pix',
+            'metadata' => ['source' => 'vakinha'],
+        ]);
+
+        Http::fake([
+            'api.pushinpay.com.br/api/transactions/'.$transactionId => Http::sequence()
+                ->push(['id' => $transactionId, 'status' => 'created'], 200)
+                ->push(['id' => $transactionId, 'status' => 'paid'], 200),
+        ]);
+
+        $token = 'vakinha-poll-token';
+        Cache::put('vakinha.donation.'.$token, [
+            'order_id' => $order->id,
+            'campaign_id' => 1,
+            'slug' => 'campanha-teste',
+        ], now()->addHour());
+
+        $this->getJson('/vakinha/status?token='.$token)
+            ->assertOk()
+            ->assertJsonPath('status', 'pending');
+
+        $this->getJson('/vakinha/status?token='.$token.'&refresh=1')
             ->assertOk()
             ->assertJsonPath('status', 'completed');
 

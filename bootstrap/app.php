@@ -232,6 +232,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('payments:reconcile-pending --gateway=okto --limit=100 --days=2 --min-age-minutes=0')->everyMinute();
         $schedule->command('payments:reconcile-pending --gateway=pushinpay --limit=100 --days=2 --min-age-minutes=0')->everyMinute();
         $schedule->command('payments:reconcile-pending --source=pixgo --limit=100 --days=1 --min-age-minutes=1')->everyMinute();
+        $schedule->command('payments:reconcile-pending --source=vakinha --limit=100 --days=1 --min-age-minutes=1')->everyMinute();
         $schedule->command('payments:reconcile-cajupay-refunds --limit=100')->everyMinute();
         $schedule->command('withdrawals:reconcile-spacepag --limit=80 --min-age-minutes=0')->everyMinute();
         $schedule->command('withdrawals:reconcile-woovi --limit=80 --min-age-minutes=0')->everyMinute();

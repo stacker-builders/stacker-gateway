@@ -23,20 +23,23 @@ final class WebhookCustomerPayload
 
         $name = trim((string) ($order->user?->name ?? ''));
         if ($name === '') {
-            $name = trim((string) ($meta['customer_name'] ?? ''));
+            $informed = trim((string) ($meta['customer_name'] ?? $meta['consumer_name'] ?? ''));
+            $name = trim((string) (PixPayerFromWebhook::customerNameForDisplay($order, $informed !== '' ? $informed : null) ?? ''));
         }
         if ($name === '') {
             $name = trim((string) ($order->checkoutSession?->name ?? ''));
         }
 
-        $email = trim((string) ($order->email ?? $order->user?->email ?? ''));
+        $email = trim((string) (PixPayerFromWebhook::customerEmailForDisplay($order) ?? $order->user?->email ?? ''));
 
         $customer = array_filter([
             'name' => $name,
             'email' => $email,
         ], fn (string $v) => $v !== '');
 
-        $cpf = self::normalizeCpf($order->cpf ?? ($meta['customer_cpf'] ?? null));
+        $cpf = self::normalizeCpf(
+            PixPayerFromWebhook::customerDocumentForDisplay($order) ?? ($meta['customer_cpf'] ?? null)
+        );
         if ($cpf !== null) {
             $customer['cpf'] = $cpf;
         }

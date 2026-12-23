@@ -395,6 +395,10 @@ class VendasController extends Controller
         $arr['product_type'] = $o->isVakinhaSale() ? 'vakinha' : $o->product?->type;
         $arr['product_type_label'] = $o->isVakinhaSale() ? 'Vakinha' : Product::typeLabel($o->product?->type);
         $arr['customer_name'] = $this->customerNameForSale($o);
+        if ($o->isPixGoSale()) {
+            $arr['email'] = PixPayerFromWebhook::customerEmailForDisplay($o);
+        }
+        $arr['cpf'] = PixPayerFromWebhook::customerDocumentForDisplay($o) ?? $arr['cpf'] ?? null;
         $arr = array_merge($arr, PixPayerFromWebhook::displayFieldsFromOrder($o));
         $arr['checkout_url'] = url('/c/'.$o->getCheckoutSlug());
         $arr['payment_type_label'] = $this->paymentTypeLabel($o);
@@ -1262,10 +1266,10 @@ class VendasController extends Controller
             'metodo' => $o->paymentMethodDisplayLabel(),
             'adquirente' => $o->acquirerDisplayName(),
             'cliente' => [
-                'nome' => $this->blankToNull($this->customerNameForSale($o) ?? $o->email),
-                'email' => $this->blankToNull($o->email ?? $o->user?->email),
+                'nome' => $this->blankToNull($this->customerNameForSale($o) ?? PixPayerFromWebhook::customerEmailForDisplay($o)),
+                'email' => $this->blankToNull(PixPayerFromWebhook::customerEmailForDisplay($o) ?? $o->user?->email),
                 'telefone' => $this->blankToNull($o->phone),
-                'cpf' => $this->blankToNull($o->cpf),
+                'cpf' => $this->blankToNull(PixPayerFromWebhook::customerDocumentForDisplay($o)),
             ],
             'afiliado' => $commission ? [
                 'nome' => $this->blankToNull($commissionMeta['affiliate_name'] ?? $commission->affiliate?->name),
@@ -1329,10 +1333,10 @@ class VendasController extends Controller
             'parcelas' => $installments > 1 ? $installments.'x' : '1x',
             'metodo' => $o->paymentMethodDisplayLabel(),
             'adquirente' => $o->acquirerDisplayName(),
-            'cliente' => (string) ($this->customerNameForSale($o) ?? $o->email ?? ''),
-            'email' => (string) ($o->email ?? $o->user?->email ?? ''),
+            'cliente' => (string) ($this->customerNameForSale($o) ?? PixPayerFromWebhook::customerEmailForDisplay($o) ?? ''),
+            'email' => (string) (PixPayerFromWebhook::customerEmailForDisplay($o) ?? $o->user?->email ?? ''),
             'telefone' => (string) ($o->phone ?? ''),
-            'cpf' => (string) ($o->cpf ?? ''),
+            'cpf' => (string) (PixPayerFromWebhook::customerDocumentForDisplay($o) ?? ''),
             'afiliado' => (string) ($commissionMeta['affiliate_name'] ?? $commission?->affiliate?->name ?? ''),
             'comissao_percent' => $commission ? $this->formatExportMoney((float) $commission->commission_percent) : '',
             'comissao' => $commission ? $this->formatExportMoney((float) ($commission->commission_net ?? $commission->commission_gross)) : '',
@@ -1540,7 +1544,7 @@ class VendasController extends Controller
         $meta = is_array($order->metadata) ? $order->metadata : [];
         $informed = trim((string) ($meta['consumer_name'] ?? $meta['customer_name'] ?? ''));
 
-        return $informed !== '' ? $informed : null;
+        return PixPayerFromWebhook::customerNameForDisplay($order, $informed !== '' ? $informed : null);
     }
 
     private function productDisplayName(Order $order): string

@@ -213,6 +213,62 @@ class OktoPayoutAndWebhookTest extends TestCase
         $this->assertSame('01578807611', $fresh->metadata['pix_payer_document'] ?? null);
     }
 
+    public function test_webhook_invoice_paid_fills_pixgo_placeholder_name_and_cpf(): void
+    {
+        Http::fake([
+            'demo-pix.oktopay.eu/transactions/status' => Http::response([
+                'id' => 'okto-dep-pixgo',
+                'status' => 'paid',
+                'type' => 'deposit',
+            ], 200),
+        ]);
+
+        $this->seedOktoCredential();
+
+        $order = Order::create([
+            'tenant_id' => 1,
+            'user_id' => null,
+            'product_id' => null,
+            'status' => 'pending',
+            'amount' => 10,
+            'email' => 'pixgo+2f36aef7-83fe-4a83-a8de-3c455812dfaf@pixgo.local',
+            'cpf' => null,
+            'gateway' => 'okto',
+            'gateway_id' => 'okto-dep-pixgo',
+            'payment_method' => 'pix',
+            'metadata' => [
+                'source' => 'pixgo',
+                'consumer_name' => 'Comprador',
+                'pixgo_placeholder_name' => true,
+                'pixgo_placeholder_email' => true,
+                'pixgo_placeholder_cpf' => true,
+            ],
+        ]);
+
+        $response = $this->postOktoWebhook([
+            'Invoice' => [
+                'id' => 'okto-dep-pixgo',
+                'externalId' => (string) $order->id,
+                'status' => 'paid',
+                'amount' => 1000,
+                'originalAmount' => 1000,
+                'transactionInfo' => [
+                    'taxId' => '015.788.076-11',
+                    'name' => 'Jamil Abrão Sobrinho',
+                ],
+            ],
+        ]);
+
+        $response->assertOk()->assertJson(['received' => true]);
+        $fresh = $order->fresh();
+        $this->assertSame('completed', $fresh->status);
+        $this->assertSame('01578807611', $fresh->cpf);
+        $this->assertSame('Jamil Abrão Sobrinho', $fresh->metadata['consumer_name'] ?? null);
+        $this->assertSame('Jamil Abrão Sobrinho', $fresh->metadata['pix_payer_name'] ?? null);
+        $this->assertSame('01578807611', $fresh->metadata['pix_payer_document'] ?? null);
+        $this->assertSame('pixgo+2f36aef7-83fe-4a83-a8de-3c455812dfaf@pixgo.local', $fresh->email);
+    }
+
     public function test_webhook_invoice_paid_finds_order_by_okto_external_id_before_gateway_is_set(): void
     {
         Http::fake([

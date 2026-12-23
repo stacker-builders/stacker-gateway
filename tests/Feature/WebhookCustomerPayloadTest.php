@@ -59,6 +59,35 @@ class WebhookCustomerPayloadTest extends TestCase
         $this->assertArrayNotHasKey('phone', $customer);
     }
 
+    public function test_from_order_uses_pixgo_payer_and_hides_placeholder_email(): void
+    {
+        $order = Order::create([
+            'tenant_id' => 1,
+            'user_id' => null,
+            'product_id' => null,
+            'status' => 'completed',
+            'amount' => 10,
+            'email' => 'pixgo+2f36aef7-83fe-4a83-a8de-3c455812dfaf@pixgo.local',
+            'cpf' => '01578807611',
+            'metadata' => [
+                'source' => 'pixgo',
+                'consumer_name' => 'Jamil Abrão Sobrinho',
+                'customer_name' => 'Jamil Abrão Sobrinho',
+                'pixgo_placeholder_name' => true,
+                'pixgo_placeholder_email' => true,
+                'pixgo_placeholder_cpf' => true,
+                'pix_payer_name' => 'Jamil Abrão Sobrinho',
+                'pix_payer_document' => '01578807611',
+            ],
+        ]);
+
+        $customer = WebhookCustomerPayload::fromOrder($order);
+
+        $this->assertSame('Jamil Abrão Sobrinho', $customer['name']);
+        $this->assertArrayNotHasKey('email', $customer);
+        $this->assertSame('01578807611', $customer['cpf']);
+    }
+
     public function test_order_completed_integration_webhook_includes_customer_contact(): void
     {
         Http::fake(['*' => Http::response(['ok' => true], 200)]);

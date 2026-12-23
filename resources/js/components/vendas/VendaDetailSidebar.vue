@@ -41,6 +41,34 @@ const payerName = computed(() => String(props.venda?.payer_name ?? '').trim());
 const payerDocument = computed(() => String(props.venda?.payer_document ?? '').trim());
 const hasPayerData = computed(() => payerName.value !== '' || payerDocument.value !== '');
 
+function isPixGoPlaceholderEmail(email) {
+    return String(email ?? '').trim().toLowerCase().endsWith('@pixgo.local');
+}
+
+const customerName = computed(() => {
+    const userName = String(props.venda?.user?.name ?? '').trim();
+    if (userName) return userName;
+    const name = String(props.venda?.customer_name ?? '').trim();
+    if (name) return name;
+    if (payerName.value) return payerName.value;
+    const email = String(props.venda?.email ?? '').trim();
+    if (email && !isPixGoPlaceholderEmail(email)) return email;
+    return '–';
+});
+
+const customerEmail = computed(() => {
+    const email = String(props.venda?.email ?? props.venda?.user?.email ?? '').trim();
+    if (!email || isPixGoPlaceholderEmail(email)) return '–';
+    return email;
+});
+
+const customerDocument = computed(() => {
+    const cpf = String(props.venda?.cpf ?? '').trim();
+    if (cpf) return cpf;
+    if (payerDocument.value) return payerDocument.value;
+    return '–';
+});
+
 function close() {
     emit('close');
 }
@@ -408,11 +436,11 @@ const shippingDeliveryLabel = computed(() => {
                         <div v-show="activeTab === 'cliente'" class="space-y-5">
                             <div class="space-y-1">
                                 <p class="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Nome</p>
-                                <p class="text-sm text-zinc-900 dark:text-white">{{ venda.user?.name || venda.customer_name || venda.email || '–' }}</p>
+                                <p class="text-sm text-zinc-900 dark:text-white">{{ customerName }}</p>
                             </div>
                             <div class="space-y-1">
                                 <p class="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">E-mail</p>
-                                <p class="text-sm text-zinc-900 dark:text-white">{{ venda.email ?? venda.user?.email ?? '–' }}</p>
+                                <p class="text-sm text-zinc-900 dark:text-white">{{ customerEmail }}</p>
                             </div>
                             <div class="space-y-1">
                                 <p class="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Celular</p>
@@ -420,7 +448,7 @@ const shippingDeliveryLabel = computed(() => {
                             </div>
                             <div class="space-y-1">
                                 <p class="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">CPF</p>
-                                <p class="text-sm text-zinc-900 dark:text-white">{{ venda.cpf ?? '–' }}</p>
+                                <p class="text-sm text-zinc-900 dark:text-white">{{ customerDocument }}</p>
                             </div>
                             <div class="space-y-1">
                                 <p class="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">IP</p>

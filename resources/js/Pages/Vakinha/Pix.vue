@@ -22,7 +22,10 @@ const { branding, appName } = usePlatformBranding();
 const logoUrl = computed(() => branding.value?.app_logo || branding.value?.app_logo_icon || '');
 const status = ref(props.status === 'completed' ? 'completed' : 'pending');
 const copied = ref(false);
+const confirmChecking = ref(false);
+const confirmFeedback = ref('');
 let pollInterval = null;
+let statusInFlight = false;
 
 const qrcodeSrc = computed(() => {
     const q = (props.qrcode || '').trim();
@@ -35,18 +38,37 @@ async function copyPix() {
     copied.value = await copyTextToClipboard(props.copy_paste);
 }
 
-async function checkStatus() {
+async function checkStatus(refresh = false) {
+    if (statusInFlight) return { status: status.value || 'pending' };
+    statusInFlight = true;
     try {
-        const { data } = await axios.get('/vakinha/status', { params: { token: props.token } });
+        const { data } = await axios.get('/vakinha/status', {
+            params: { token: props.token, refresh: refresh ? 1 : undefined },
+        });
         if (data.status === 'completed') {
             status.value = 'completed';
+            confirmFeedback.value = 'Pagamento aprovado! Redirecionando...';
             if (pollInterval) clearInterval(pollInterval);
             const slug = data.campaign_slug || props.campaign_slug;
             if (slug) router.visit(`/vakinha/${slug}/obrigado`);
         }
+        return data;
     } catch {
-        // polling silencioso
+        return { status: 'pending' };
+    } finally {
+        statusInFlight = false;
     }
+}
+
+function onConfirmPayment() {
+    confirmChecking.value = true;
+    confirmFeedback.value = 'Aguardando...';
+    checkStatus(true).then((data) => {
+        confirmChecking.value = false;
+        if (data.status !== 'completed') {
+            confirmFeedback.value = 'Ainda aguardando. O pagamento é confirmado automaticamente.';
+        }
+    });
 }
 
 onMounted(() => {
@@ -85,7 +107,16 @@ onUnmounted(() => {
                 <button type="button" class="mt-4 w-full rounded-xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white" @click="copyPix">
                     {{ copied ? 'Código copiado' : 'Copiar código PIX' }}
                 </button>
+                <button
+                    type="button"
+                    class="mt-3 w-full rounded-xl border border-zinc-300 bg-white px-4 py-3 text-sm font-semibold text-zinc-900 disabled:opacity-70"
+                    :disabled="confirmChecking || status === 'completed'"
+                    @click="onConfirmPayment"
+                >
+                    {{ confirmChecking ? 'Verificando...' : 'Confirmar pagamento' }}
+                </button>
                 <p class="mt-4 text-xs text-zinc-500">Aguardando confirmação do pagamento…</p>
+                <p v-if="confirmFeedback" class="mt-2 text-xs text-zinc-500">{{ confirmFeedback }}</p>
             </div>
         </main>
     </div>

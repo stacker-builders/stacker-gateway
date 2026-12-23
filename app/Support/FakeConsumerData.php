@@ -106,4 +106,11 @@ class FakeConsumerData
             'phone' => self::$phones[$seed % $p],
         ];
     }
+
+    public static function isGeneratedName(?string $name): bool
+    {
+        $name = trim((string) $name);
+
+        return $name !== '' && in_array($name, self::$names, true);
+    }
 }

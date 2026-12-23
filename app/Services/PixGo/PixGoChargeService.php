@@ -42,6 +42,9 @@ class PixGoChargeService
             'sale_origin' => SaleOrigin::PIXGO,
             'checkout_payment_method' => 'pix',
             'consumer_name' => $consumer['name'],
+            'pixgo_placeholder_name' => trim((string) ($buyer['name'] ?? '')) === '',
+            'pixgo_placeholder_email' => trim((string) ($buyer['email'] ?? '')) === '',
+            'pixgo_placeholder_cpf' => strlen(preg_replace('/\D/', '', (string) ($buyer['cpf'] ?? '')) ?? '') < 11,
             'reconcile_until' => now()->addHours(24)->toIso8601String(),
         ];
 
