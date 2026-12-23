@@ -846,6 +846,9 @@ Route::prefix('plataforma')->name('plataforma.')->group(function () {
             ->name('system-logs.feed');
         Route::get('/webhooks', [\App\Http\Controllers\Platform\InboundWebhooksController::class, 'index'])
             ->name('webhooks.index');
+        Route::post('/webhooks/{inboundWebhook}/aceitar-med', [\App\Http\Controllers\Platform\InboundWebhooksController::class, 'acceptMed'])
+            ->middleware('throttle:10,1')
+            ->name('webhooks.accept-med');
 
         Route::get('/gerenciar-plugins', [\App\Http\Controllers\PluginsController::class, 'index'])->name('plugins.index');
         Route::get('/gerenciar-plugins/store-plugins-list', [\App\Http\Controllers\PluginsController::class, 'storePluginsList'])->name('plugins.store.list');

@@ -52,6 +52,87 @@ class PushinPayMedService
         return trim((string) ($meta['pushinpay_infraction_id'] ?? ''));
     }
 
+    public function findOrder(string $transactionId, string $endToEndId = ''): ?Order
+    {
+        $transactionId = trim($transactionId);
+        $endToEndId = trim($endToEndId);
+        if ($transactionId === '') {
+            return null;
+        }
+
+        $order = Order::query()
+            ->where('gateway', 'pushinpay')
+            ->whereRaw('lower(gateway_id) = ?', [strtolower($transactionId)])
+            ->first();
+        if ($order !== null || $endToEndId === '') {
+            return $order;
+        }
+
+        return Order::query()
+            ->where('gateway', 'pushinpay')
+            ->where(function ($query) use ($endToEndId) {
+                $query->where('metadata->end_to_end_id', $endToEndId)
+                    ->orWhere('metadata->endToEndId', $endToEndId);
+            })
+            ->latest('id')
+            ->first();
+    }
+
+    /**
+     * Aceite manual: só abre o MED depois de a Pushin Pay confirmar a infração.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public function acceptAfterRemoteConfirm(array $payload): MedDispute
+    {
+        $transactionId = trim((string) ($payload['transaction_id'] ?? ''));
+        $infractionId = trim((string) ($payload['infraction_id'] ?? ''));
+        if ($transactionId === '' || $infractionId === '') {
+            throw new \InvalidArgumentException('transaction_id e infraction_id são obrigatórios.');
+        }
+
+        $order = $this->findOrder($transactionId, trim((string) ($payload['end_to_end_id'] ?? '')));
+        if ($order === null) {
+            throw new \InvalidArgumentException('Pedido Pushin Pay não encontrado para este MED.');
+        }
+
+        $credentials = GatewayPaymentCredentials::resolve((int) $order->tenant_id, 'pushinpay', $order);
+        if ($credentials === null) {
+            throw new \RuntimeException('Pushin Pay não configurada na plataforma.');
+        }
+
+        $driver = GatewayRegistry::driver('pushinpay');
+        if (! $driver instanceof PushinPayDriver) {
+            throw new \RuntimeException('Driver Pushin Pay indisponível.');
+        }
+
+        $remote = $driver->findInfraction($credentials, $infractionId, $transactionId);
+        if ($remote === null) {
+            throw new \RuntimeException('A Pushin Pay não confirmou esta infração. O MED não foi aceito.');
+        }
+
+        $merged = $payload;
+        $merged['infraction_id'] = $infractionId;
+        $merged['transaction_id'] = $transactionId;
+        if (trim((string) ($merged['description'] ?? '')) === '') {
+            $merged['description'] = (string) ($remote['description'] ?? $remote['manual_description'] ?? '');
+        }
+        if (trim((string) ($merged['end_to_end_id'] ?? '')) === '' && isset($remote['transaction']) && is_array($remote['transaction'])) {
+            $merged['end_to_end_id'] = (string) ($remote['transaction']['end_to_end_id'] ?? '');
+        }
+        if (! isset($merged['value']) || trim((string) $merged['value']) === '') {
+            $merged['value'] = $remote['transaction']['value'] ?? $remote['value'] ?? null;
+        }
+        $merged['manual_accept'] = true;
+        $merged['remote_infraction'] = [
+            'id' => $remote['id'] ?? $infractionId,
+            'status' => $remote['status'] ?? null,
+            'status_text' => $remote['status_text'] ?? null,
+        ];
+
+        return $this->syncOpened($order, $merged);
+    }
+
     /**
      * @param  array<string, mixed>  $payload
      */

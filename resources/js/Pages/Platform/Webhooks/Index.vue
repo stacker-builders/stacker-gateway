@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { Link, router } from '@inertiajs/vue3';
+import { Link, router, usePage } from '@inertiajs/vue3';
 import LayoutPlatform from '@/Layouts/LayoutPlatform.vue';
 import Button from '@/components/ui/Button.vue';
 import { ChevronDown, ChevronUp, Copy, Check, Webhook } from 'lucide-vue-next';
@@ -16,12 +16,14 @@ const props = defineProps({
     },
 });
 
+const page = usePage();
 const activeTab = ref('recebidos');
 const gateway = ref(props.filters.gateway ? String(props.filters.gateway) : '');
 const searchQ = ref(props.filters.q ? String(props.filters.q) : '');
 const perPage = ref(String(props.filters.per_page || 25));
 const expandedId = ref(null);
 const copiedId = ref(null);
+const acceptingId = ref(null);
 
 watch(
     () => props.filters,
@@ -107,6 +109,21 @@ function statusClass(status) {
     if (status >= 400) return 'bg-red-50 text-red-800 dark:bg-red-950/50 dark:text-red-300';
     return 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300';
 }
+
+function acceptMed(row) {
+    if (!row?.can_accept_med || acceptingId.value) return;
+    const ok = window.confirm(
+        'Aceitar este MED manualmente? A Stacker consulta a Pushin Pay e, se a infração existir, marca o pedido em disputa e retém o saldo do vendedor.'
+    );
+    if (!ok) return;
+    acceptingId.value = row.id;
+    router.post(`/plataforma/webhooks/${row.id}/aceitar-med`, {}, {
+        preserveScroll: true,
+        onFinish: () => {
+            acceptingId.value = null;
+        },
+    });
+}
 </script>
 
 <template>
@@ -117,6 +134,19 @@ function statusClass(status) {
                 Eventos enviados pelos adquirentes para esta instalação. Use o filtro para conferir o payload recebido.
             </p>
         </div>
+
+        <p
+            v-if="page.props.flash?.success"
+            class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
+        >
+            {{ page.props.flash.success }}
+        </p>
+        <p
+            v-if="page.props.flash?.error"
+            class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200"
+        >
+            {{ page.props.flash.error }}
+        </p>
 
         <div class="w-full overflow-x-auto [-webkit-overflow-scrolling:touch]">
             <nav class="inline-flex w-max rounded-xl bg-zinc-100/80 p-1 dark:bg-zinc-800/80" aria-label="Abas de Webhooks">
@@ -184,7 +214,7 @@ function statusClass(status) {
                             <th class="px-4 py-3 text-left text-xs font-semibold uppercase text-zinc-500">Evento</th>
                             <th class="px-4 py-3 text-left text-xs font-semibold uppercase text-zinc-500">ID</th>
                             <th class="px-4 py-3 text-left text-xs font-semibold uppercase text-zinc-500">HTTP</th>
-                            <th class="px-4 py-3 text-right text-xs font-semibold uppercase text-zinc-500">Payload</th>
+                            <th class="px-4 py-3 text-right text-xs font-semibold uppercase text-zinc-500">Ações</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-zinc-200 dark:divide-zinc-700">
@@ -209,15 +239,32 @@ function statusClass(status) {
                                     </span>
                                 </td>
                                 <td class="px-4 py-3 text-right">
-                                    <button
-                                        type="button"
-                                        class="inline-flex items-center gap-1 text-sm font-medium text-[var(--color-primary)] hover:underline"
-                                        @click="toggleExpanded(row.id)"
-                                    >
-                                        {{ expandedId === row.id ? 'Ocultar' : 'Ver' }}
-                                        <ChevronUp v-if="expandedId === row.id" class="h-4 w-4" />
-                                        <ChevronDown v-else class="h-4 w-4" />
-                                    </button>
+                                    <div class="flex flex-wrap items-center justify-end gap-2">
+                                        <span
+                                            v-if="row.med_validated"
+                                            class="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                        >
+                                            MED validado
+                                        </span>
+                                        <Button
+                                            v-else-if="row.can_accept_med"
+                                            type="button"
+                                            size="sm"
+                                            :disabled="acceptingId === row.id"
+                                            @click="acceptMed(row)"
+                                        >
+                                            {{ acceptingId === row.id ? 'Validando…' : 'Aceitar MED' }}
+                                        </Button>
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1 text-sm font-medium text-[var(--color-primary)] hover:underline"
+                                            @click="toggleExpanded(row.id)"
+                                        >
+                                            {{ expandedId === row.id ? 'Ocultar' : 'Ver' }}
+                                            <ChevronUp v-if="expandedId === row.id" class="h-4 w-4" />
+                                            <ChevronDown v-else class="h-4 w-4" />
+                                        </button>
+                                    </div>
                                 </td>
                             </tr>
                             <tr v-if="expandedId === row.id">
@@ -249,23 +296,40 @@ function statusClass(status) {
         </div>
 
         <div v-if="rows.length" class="space-y-3 md:hidden">
-            <button
+            <div
                 v-for="row in rows"
                 :key="`m-${row.id}`"
-                type="button"
                 class="block w-full rounded-2xl border border-zinc-200 bg-white p-4 text-left shadow-sm dark:border-zinc-700 dark:bg-zinc-900/40"
-                @click="toggleExpanded(row.id)"
             >
-                <div class="flex items-start justify-between gap-3">
-                    <div class="min-w-0">
-                        <p class="text-sm font-semibold text-zinc-900 dark:text-white">{{ row.gateway_name }}</p>
-                        <p class="mt-0.5 truncate text-xs text-zinc-500">{{ row.event || 'sem evento' }}</p>
+                <button type="button" class="block w-full text-left" @click="toggleExpanded(row.id)">
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0">
+                            <p class="text-sm font-semibold text-zinc-900 dark:text-white">{{ row.gateway_name }}</p>
+                            <p class="mt-0.5 truncate text-xs text-zinc-500">{{ row.event || 'sem evento' }}</p>
+                        </div>
+                        <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium" :class="statusClass(row.http_status)">
+                            {{ row.http_status ?? '—' }}
+                        </span>
                     </div>
-                    <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium" :class="statusClass(row.http_status)">
-                        {{ row.http_status ?? '—' }}
+                    <p class="mt-2 text-xs text-zinc-500">{{ formatDateTime(row.created_at) }}</p>
+                </button>
+                <div class="mt-3 flex flex-wrap items-center gap-2">
+                    <span
+                        v-if="row.med_validated"
+                        class="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                    >
+                        MED validado
                     </span>
+                    <Button
+                        v-else-if="row.can_accept_med"
+                        type="button"
+                        size="sm"
+                        :disabled="acceptingId === row.id"
+                        @click="acceptMed(row)"
+                    >
+                        {{ acceptingId === row.id ? 'Validando…' : 'Aceitar MED' }}
+                    </Button>
                 </div>
-                <p class="mt-2 text-xs text-zinc-500">{{ formatDateTime(row.created_at) }}</p>
                 <div v-if="expandedId === row.id" class="mt-3 space-y-2">
                     <pre
                         class="max-h-64 overflow-auto rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-[11px] dark:border-zinc-700 dark:bg-zinc-950"
@@ -275,7 +339,7 @@ function statusClass(status) {
                         class="overflow-auto rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-[11px] dark:border-zinc-700 dark:bg-zinc-950"
                     >{{ responseBodyText(row) }}</pre>
                 </div>
-            </button>
+            </div>
         </div>
 
         <div v-if="!rows.length" class="rounded-xl border border-dashed border-zinc-200 px-4 py-10 text-center text-sm text-zinc-500 dark:border-zinc-700">

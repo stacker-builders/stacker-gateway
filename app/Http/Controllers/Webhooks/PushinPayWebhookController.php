@@ -178,7 +178,7 @@ class PushinPayWebhookController extends Controller
             return response()->json(['message' => 'transaction_id and infraction_id required'], 400);
         }
 
-        $order = $this->findOrder($transactionId, trim((string) $request->input('end_to_end_id', '')));
+        $order = app(PushinPayMedService::class)->findOrder($transactionId, trim((string) $request->input('end_to_end_id', '')));
         if ($order === null) {
             Log::warning('PushinPayWebhook: pedido não encontrado para MED', [
                 'transaction_id' => $transactionId,
@@ -213,25 +213,5 @@ class PushinPayWebhookController extends Controller
         }
 
         return response()->json(['received' => true]);
-    }
-
-    private function findOrder(string $transactionId, string $endToEndId): ?Order
-    {
-        $order = Order::query()
-            ->where('gateway', 'pushinpay')
-            ->whereRaw('lower(gateway_id) = ?', [strtolower($transactionId)])
-            ->first();
-        if ($order !== null || $endToEndId === '') {
-            return $order;
-        }
-
-        return Order::query()
-            ->where('gateway', 'pushinpay')
-            ->where(function ($query) use ($endToEndId) {
-                $query->where('metadata->end_to_end_id', $endToEndId)
-                    ->orWhere('metadata->endToEndId', $endToEndId);
-            })
-            ->latest('id')
-            ->first();
     }
 }

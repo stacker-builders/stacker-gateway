@@ -112,7 +112,7 @@ class GatewaysController extends Controller
         $webhookHelp = null;
         if ($slug === 'pushinpay') {
             $webhookUrl = GatewayWebhookUrl::forGateway('pushinpay');
-            $webhookHelp = 'O sistema já envia esta URL em cada cobrança e em cada saque. O Webhook Secret continua obrigatório: vale como HMAC (X-Webhook-Signature) ou como o valor do header cadastrado no painel da PushinPay. Sem secret, o webhook responde 401. A consulta de status respeita 1 chamada por minuto. Saque PIX: a Pushin Pay só liquida chave vinculada ao CPF/CNPJ do titular da conta.';
+            $webhookHelp = 'O sistema já envia esta URL em cada cobrança e em cada saque. Cadastre o token em Configurações › Integração › Webhooks: a Pushin Pay envia esse valor em x-pushinpay-token. Se a URL de MED estiver em Configurações › Webhooks, use o mesmo valor no Authorization desse cadastro. Sem o valor, o webhook responde 401. A consulta de status respeita 1 chamada por minuto. Saque PIX: a Pushin Pay só liquida chave vinculada ao CPF/CNPJ do titular da conta.';
         } elseif ($slug === 'spacepag') {
             $webhookUrl = GatewayWebhookUrl::forGateway('spacepag');
             $webhookHelp = 'Spacepag está oculto da ordem de cobrança padrão, mas o driver/webhook permanecem. Configure Webhook Secret (HMAC). Sem secret, callbacks retornam 401.';
@@ -608,6 +608,10 @@ class GatewaysController extends Controller
         $credentialKeys = collect($gateway['credential_keys'] ?? []);
         $certificateKey = $gateway['certificate_key'] ?? null;
 
+        $tenantId = PlatformConfigContext::settingsTenantId();
+        $credential = GatewayCredential::forTenant($tenantId)->where('gateway_slug', $slug)->first();
+        $existingCredentials = $credential ? $credential->getDecryptedCredentials() : [];
+
         $rules = [];
         foreach ($credentialKeys as $keyDef) {
             $key = $keyDef['key'] ?? '';
@@ -625,20 +629,19 @@ class GatewaysController extends Controller
                 continue;
             }
             $max = $type === 'textarea' ? 16000 : 2000;
-            $rules[$key] = $optional
+            $alreadySaved = $type === 'password'
+                && is_string($existingCredentials[$key] ?? null)
+                && trim((string) $existingCredentials[$key]) !== '';
+            $rules[$key] = ($optional || $alreadySaved)
                 ? ['nullable', 'string', 'max:'.$max]
                 : ['required', 'string', 'max:'.$max];
         }
         $validated = $request->validate($rules);
 
-        $tenantId = PlatformConfigContext::settingsTenantId();
-        $credential = GatewayCredential::forTenant($tenantId)->where('gateway_slug', $slug)->first();
-        $existingCredentials = $credential ? $credential->getDecryptedCredentials() : [];
         $credentials = $existingCredentials;
         foreach ($credentialKeys as $keyDef) {
             $key = $keyDef['key'] ?? '';
             $type = $keyDef['type'] ?? 'text';
-            $optional = ! empty($keyDef['optional']);
             if ($key === '' || $key === $certificateKey) {
                 continue;
             }
@@ -648,6 +651,15 @@ class GatewaysController extends Controller
             $v = $validated[$key] ?? null;
             if ($type === 'boolean') {
                 $credentials[$key] = filter_var($v, FILTER_VALIDATE_BOOLEAN);
+                continue;
+            }
+            if ($type === 'password') {
+                $trimmed = is_string($v) ? trim($v) : '';
+                if ($trimmed === '' && ! empty($existingCredentials[$key])) {
+                    $credentials[$key] = $existingCredentials[$key];
+                } elseif (is_string($v)) {
+                    $credentials[$key] = $trimmed;
+                }
                 continue;
             }
             if (is_string($v)) {

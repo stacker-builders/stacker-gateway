@@ -122,6 +122,58 @@ class GatewayInboundWebhookAuthTest extends TestCase
         $this->assertTrue(GatewayInboundWebhookAuth::verifyPushinPay($request, 1));
     }
 
+    public function test_pushinpay_uses_default_header_when_name_is_blank(): void
+    {
+        $credential = GatewayCredential::create([
+            'tenant_id' => null,
+            'gateway_slug' => 'pushinpay',
+            'credentials' => '',
+            'is_connected' => true,
+        ]);
+        $credential->setEncryptedCredentials([
+            'webhook_secret' => 'valor-do-painel',
+        ]);
+        $credential->save();
+
+        $request = Request::create(
+            '/webhooks/gateways/pushinpay',
+            'POST',
+            [],
+            [],
+            [],
+            ['HTTP_X-Pushinpay-Token' => 'valor-do-painel'],
+            '{"event":"med_created","transaction_id":"tx_4"}'
+        );
+
+        $this->assertTrue(GatewayInboundWebhookAuth::verifyPushinPay($request, 1));
+    }
+
+    public function test_pushinpay_accepts_med_authorization_header(): void
+    {
+        $credential = GatewayCredential::create([
+            'tenant_id' => null,
+            'gateway_slug' => 'pushinpay',
+            'credentials' => '',
+            'is_connected' => true,
+        ]);
+        $credential->setEncryptedCredentials([
+            'webhook_secret' => 'valor-do-painel',
+        ]);
+        $credential->save();
+
+        $request = Request::create(
+            '/webhooks/gateways/pushinpay',
+            'POST',
+            [],
+            [],
+            [],
+            ['HTTP_AUTHORIZATION' => 'valor-do-painel'],
+            'event=med_created&transaction_id=tx_5&infraction_id=218273'
+        );
+
+        $this->assertTrue(GatewayInboundWebhookAuth::verifyPushinPay($request, 1));
+    }
+
     public function test_pushinpay_rejects_webhook_without_secret(): void
     {
         $request = Request::create(

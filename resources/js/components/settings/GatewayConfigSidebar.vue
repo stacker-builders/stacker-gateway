@@ -201,17 +201,19 @@ const supportContacts = computed(() => {
         .filter(Boolean);
 });
 
-function secretConfiguredHint(field) {
-    if ((field?.type || '') !== 'password') return null;
+function secretIsConfigured(field) {
+    if ((field?.type || '') !== 'password') return false;
     const configured = gateway.value?.secrets_configured;
-    if (!configured || typeof configured !== 'object') return null;
-    if (field.group === 'cash_in' && configured.cash_in) {
-        return 'Secret já salvo. Deixe em branco para manter.';
-    }
-    if (field.group === 'cash_out' && configured.cash_out) {
-        return 'Secret já salvo. Deixe em branco para manter.';
-    }
-    return null;
+    if (!configured || typeof configured !== 'object') return false;
+    if (field.key && configured[field.key] === true) return true;
+    if (field.group === 'cash_in' && configured.cash_in) return true;
+    if (field.group === 'cash_out' && configured.cash_out) return true;
+    return false;
+}
+
+function secretConfiguredHint(field) {
+    if (!secretIsConfigured(field)) return null;
+    return 'Já preenchido. Altere para mudar o valor salvo.';
 }
 
 function extraFilesReadyForTest() {
@@ -240,15 +242,11 @@ async function testConnection() {
         if ((k.type || 'text') === 'boolean') continue;
         if ((k.type || 'text') === 'file') continue;
         if (k.optional) {
-            if ((k.type || '') === 'password' && gateway.value?.secrets_configured) {
-                const secrets = gateway.value.secrets_configured;
-                if (k.group === 'cash_in' && secrets.cash_in) continue;
-                if (k.group === 'cash_out' && secrets.cash_out) continue;
-            }
             continue;
         }
         const v = credentialValues.value[k.key];
         if (v == null || String(v).trim() === '') {
+            if (secretIsConfigured(k)) continue;
             testMessage.value = 'Preencha as credenciais obrigatórias para testar.';
             testSuccess.value = false;
             return;
@@ -676,7 +674,7 @@ const canTestConnection = computed(() => {
                                 <input
                                     v-model="credentialValues[field.key]"
                                     :type="field.type === 'password' ? 'password' : 'text'"
-                                    :placeholder="field.type === 'password' && secretConfiguredHint(field) ? '••••••••' : field.label"
+                                    :placeholder="field.type === 'password' && secretConfiguredHint(field) ? 'Já preenchido' : field.label"
                                     :class="inputClass"
                                     autocomplete="off"
                                 />

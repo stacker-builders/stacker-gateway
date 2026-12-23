@@ -456,13 +456,25 @@ final class GatewayInboundWebhookAuth
             return true;
         }
 
-        $headerName = self::credentialValue('pushinpay', $tenantId, 'webhook_header_name');
-        if ($headerName === null) {
+        // Cobrança/saque: o painel só pede o valor, enviado em x-pushinpay-token.
+        $headerName = self::credentialValue('pushinpay', $tenantId, 'webhook_header_name')
+            ?? 'x-pushinpay-token';
+        $given = $request->header($headerName);
+        if (is_string($given) && hash_equals($secret, trim($given))) {
+            return true;
+        }
+
+        // MED com URL cadastrada em Configurações › Webhooks: o painel envia Authorization.
+        $authorization = $request->header('Authorization');
+        if (! is_string($authorization) || trim($authorization) === '') {
             return false;
         }
-        $given = $request->header($headerName);
+        $authorization = trim($authorization);
+        if (str_starts_with(strtolower($authorization), 'bearer ')) {
+            $authorization = trim(substr($authorization, 7));
+        }
 
-        return is_string($given) && hash_equals($secret, trim($given));
+        return $authorization !== '' && hash_equals($secret, $authorization);
     }
 
     private static function credentialValue(string $gatewaySlug, ?int $tenantId, string $key): ?string
