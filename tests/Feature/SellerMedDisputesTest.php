@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Middleware\EnsureInstalled;
+use App\Http\Middleware\EnsureStackerLicense;
 use App\Models\ApiApplication;
 use App\Models\MedDispute;
 use App\Models\Order;
@@ -13,7 +14,10 @@ class SellerMedDisputesTest extends TestCase
 {
     public function test_seller_sees_product_and_api_pix_disputes_but_not_med_zero(): void
     {
-        $this->withoutMiddleware(EnsureInstalled::class);
+        $this->withoutMiddleware([
+            EnsureInstalled::class,
+            EnsureStackerLicense::class,
+        ]);
         $this->withoutVite();
 
         $seller = User::factory()->create([
@@ -110,6 +114,8 @@ class SellerMedDisputesTest extends TestCase
                 ->where('dispute.can_submit_defense', true)
                 ->where('dispute.balance_held', true)
                 ->where('dispute.origin_label', 'Infoproduto')
+                ->where('dispute.customer.name', $seller->name)
+                ->where('dispute.customer.email', 's@example.com')
             );
 
         $this->actingAs($seller)

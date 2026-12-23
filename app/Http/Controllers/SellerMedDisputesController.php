@@ -210,6 +210,10 @@ class SellerMedDisputesController extends Controller
                 'email' => $order->email,
                 'product_name' => $order->product?->name,
             ] : null,
+            'customer' => $order ? [
+                'name' => $order->customerDisplayName(),
+                'email' => $order->customerDisplayEmail(),
+            ] : null,
         ];
 
         if ($withRemote && $dispute->getAttribute('remote_detail') !== null) {

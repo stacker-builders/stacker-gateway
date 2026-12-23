@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, provide, watch, defineAsyncComponent } from 'vue';
-import { router, usePage } from '@inertiajs/vue3';
+import { Link, router, usePage } from '@inertiajs/vue3';
 import LayoutInfoprodutor from '@/Layouts/LayoutInfoprodutor.vue';
 import { useI18n } from '@/composables/useI18n';
 import { useSellerDashboardTemplate } from '@/composables/useSellerDashboardTemplate';
@@ -61,6 +61,7 @@ const props = defineProps({
 });
 
 const showVakinhaTab = computed(() => Boolean(props.vakinha_dashboard) && Boolean(page.props.vakinha_enabled_effective));
+const medOpenCount = computed(() => Number(page.props.med_open_count ?? 0));
 const activeTab = computed(() => {
     if (!showVakinhaTab.value) return 'vendas';
     const query = String(page.url || '').split('?')[1] || '';
@@ -328,6 +329,19 @@ const sharedViewProps = computed(() => ({
             >
                 Vakinha
             </button>
+        </div>
+
+        <div
+            v-if="medOpenCount > 0"
+            class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-950 dark:border-orange-900/50 dark:bg-orange-950/30 dark:text-orange-100"
+        >
+            <p>Existem valores bloqueados na conta. Consulte a área de infrações para revisar os detalhes.</p>
+            <Link
+                href="/vendas/disputas"
+                class="inline-flex items-center rounded-lg bg-orange-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-orange-700"
+            >
+                Ver
+            </Link>
         </div>
 
         <DashboardViewVakinha

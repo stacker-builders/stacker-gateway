@@ -78,6 +78,33 @@ class Order extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function customerDisplayName(): ?string
+    {
+        $this->loadMissing('user');
+        $userName = trim((string) ($this->user?->name ?? ''));
+        if ($userName !== '') {
+            return $userName;
+        }
+
+        $meta = is_array($this->metadata) ? $this->metadata : [];
+        $informed = trim((string) ($meta['consumer_name'] ?? $meta['customer_name'] ?? ''));
+
+        return $informed !== '' ? $informed : null;
+    }
+
+    public function customerDisplayEmail(): ?string
+    {
+        $email = trim((string) ($this->email ?? ''));
+        if ($email !== '') {
+            return $email;
+        }
+
+        $this->loadMissing('user');
+        $userEmail = trim((string) ($this->user?->email ?? ''));
+
+        return $userEmail !== '' ? $userEmail : null;
+    }
+
     public function affiliate(): BelongsTo
     {
         return $this->belongsTo(User::class, 'affiliate_user_id');

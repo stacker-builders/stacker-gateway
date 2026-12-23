@@ -815,6 +815,9 @@ Route::prefix('plataforma')->name('plataforma.')->group(function () {
             ->middleware('throttle:15,1');
         Route::get('/disputas/{dispute}/dossie', [\App\Http\Controllers\Platform\MedDisputesController::class, 'downloadDossier'])
             ->name('disputas.download-dossier');
+        Route::get('/disputas/{dispute}/contestacao.pdf', [\App\Http\Controllers\Platform\MedDisputesController::class, 'exportChargebackDefense'])
+            ->name('disputas.contestacao')
+            ->middleware('throttle:30,1');
         Route::get('/disputas/{dispute}/anexos/{index}', [\App\Http\Controllers\Platform\MedDisputesController::class, 'downloadAttachment'])
             ->whereNumber('index')
             ->name('disputas.defense-attachment');
