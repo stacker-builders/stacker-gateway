@@ -5,6 +5,7 @@ import LayoutInfoprodutor from '@/Layouts/LayoutInfoprodutor.vue';
 import { useI18n } from '@/composables/useI18n';
 import { useSellerDashboardTemplate } from '@/composables/useSellerDashboardTemplate';
 import DashboardViewVakinha from '@/components/dashboard/DashboardViewVakinha.vue';
+import DashboardViewPerformance from '@/components/dashboard/DashboardViewPerformance.vue';
 
 defineOptions({ layout: LayoutInfoprodutor });
 
@@ -58,27 +59,33 @@ const props = defineProps({
     affiliate_stats: { type: Object, default: null },
     affiliate_recent_sales: { type: Array, default: () => [] },
     vakinha_dashboard: { type: Object, default: null },
+    performance: { type: Object, default: null },
 });
 
 const showVakinhaTab = computed(() => Boolean(props.vakinha_dashboard) && Boolean(page.props.vakinha_enabled_effective));
 const medOpenCount = computed(() => Number(page.props.med_open_count ?? 0));
 const activeTab = computed(() => {
-    if (!showVakinhaTab.value) return 'vendas';
     const query = String(page.url || '').split('?')[1] || '';
-    return new URLSearchParams(query).get('aba') === 'vakinha' ? 'vakinha' : 'vendas';
+    const aba = new URLSearchParams(query).get('aba');
+    if (aba === 'desempenho') return 'desempenho';
+    if (showVakinhaTab.value && aba === 'vakinha') return 'vakinha';
+    return 'vendas';
 });
 
 function dashboardQuery(extra = {}) {
-    const query = { period: props.period, ...extra };
+    const tab = extra.aba || activeTab.value;
+    const query = { period: props.period };
     if (props.period === 'personalizado') {
         query.from = fromDate.value || props.from || todayIso();
         query.to = toDate.value || props.to || todayIso();
     }
-    if (activeTab.value === 'vakinha' || extra.aba === 'vakinha') {
+    if (tab === 'vakinha') {
         query.aba = 'vakinha';
     }
-    if (extra.aba === 'vendas') {
-        delete query.aba;
+    if (tab === 'desempenho') {
+        query.aba = 'desempenho';
+        query.mes = extra.mes ?? props.performance?.month;
+        query.ano = extra.ano ?? props.performance?.year;
     }
     return query;
 }
@@ -308,7 +315,7 @@ const sharedViewProps = computed(() => ({
 
 <template>
     <div class="space-y-6">
-        <div v-if="showVakinhaTab" class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
             <button
                 type="button"
                 class="rounded-xl px-4 py-2 text-sm font-medium"
@@ -320,6 +327,17 @@ const sharedViewProps = computed(() => ({
                 Vendas
             </button>
             <button
+                type="button"
+                class="rounded-xl px-4 py-2 text-sm font-medium"
+                :class="activeTab === 'desempenho'
+                    ? 'bg-[var(--color-primary)] text-white'
+                    : 'border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200'"
+                @click="setDashboardTab('desempenho')"
+            >
+                Meu desempenho
+            </button>
+            <button
+                v-if="showVakinhaTab"
                 type="button"
                 class="rounded-xl px-4 py-2 text-sm font-medium"
                 :class="activeTab === 'vakinha'
@@ -344,8 +362,15 @@ const sharedViewProps = computed(() => ({
             </Link>
         </div>
 
+        <DashboardViewPerformance
+            v-if="activeTab === 'desempenho' && performance"
+            :performance="performance"
+            :values-visible="valuesVisible"
+            :is-dark-mode="isDarkMode"
+            @toggle-values="valuesVisible = !valuesVisible"
+        />
         <DashboardViewVakinha
-            v-if="activeTab === 'vakinha' && vakinha_dashboard"
+            v-else-if="activeTab === 'vakinha' && vakinha_dashboard"
             :period="period"
             :period-options="periodOptions"
             :values-visible="valuesVisible"
