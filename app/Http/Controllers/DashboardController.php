@@ -12,6 +12,7 @@ use App\Support\SqlDialect;
 use Carbon\Carbon;
 use App\Services\AffiliateCommissionQuery;
 use App\Services\Checkout\CheckoutAbandonmentMetrics;
+use App\Services\SellerPerformanceService;
 use App\Services\TeamAccessService;
 use App\Services\Vakinha\VakinhaDashboardService;
 use App\Services\VakinhaAccess;
@@ -179,6 +180,19 @@ class DashboardController extends Controller
         $data['has_affiliate_enrollments'] = $hasAffiliateEnrollments;
         $data['affiliate_stats'] = null;
         $data['affiliate_recent_sales'] = [];
+        $data['performance'] = null;
+        if ($request->query('aba') === 'desempenho') {
+            $allowedProductIds = null;
+            if (auth()->user()?->isTeam()) {
+                $allowedProductIds = app(TeamAccessService::class)->allowedProductIdsFor(auth()->user());
+            }
+            $data['performance'] = app(SellerPerformanceService::class)->forTenant(
+                $tenantId !== null ? (int) $tenantId : null,
+                (int) $request->query('ano', Carbon::now()->year),
+                (int) $request->query('mes', Carbon::now()->month),
+                $allowedProductIds,
+            );
+        }
 
         event(new DashboardLoading($data));
 
