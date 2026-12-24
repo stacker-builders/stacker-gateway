@@ -74,10 +74,11 @@ const activeTab = computed(() => {
 
 function dashboardQuery(extra = {}) {
     const tab = extra.aba || activeTab.value;
-    const query = { period: props.period };
-    if (props.period === 'personalizado') {
-        query.from = fromDate.value || props.from || todayIso();
-        query.to = toDate.value || props.to || todayIso();
+    const period = extra.period ?? props.period ?? 'hoje';
+    const query = { period };
+    if (period === 'personalizado') {
+        query.from = extra.from || fromDate.value || props.from || todayIso();
+        query.to = extra.to || toDate.value || props.to || todayIso();
     }
     if (tab === 'vakinha') {
         query.aba = 'vakinha';
