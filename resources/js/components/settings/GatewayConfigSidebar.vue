@@ -3,6 +3,7 @@ import { ref, watch, computed } from 'vue';
 import axios from 'axios';
 import { usePage } from '@inertiajs/vue3';
 import Button from '@/components/ui/Button.vue';
+import Toggle from '@/components/ui/Toggle.vue';
 import PlatformStepUpModal from '@/components/platform/PlatformStepUpModal.vue';
 import { X, ExternalLink, Copy, Check, MessageCircle } from 'lucide-vue-next';
 import PixInOutBadges from '@/components/settings/PixInOutBadges.vue';
@@ -45,6 +46,13 @@ const certificateFile = ref(null);
 const extraFileUploads = ref({});
 const webhookCopied = ref('');
 const disconnecting = ref(false);
+const grossUpPayoutFee = ref(false);
+const savingGrossUp = ref(false);
+const grossUpMessage = ref(null);
+const grossUpSuccess = ref(null);
+
+const supportsPayoutGrossUp = computed(() => Boolean(gateway.value?.supports_payout_gross_up));
+const gatewayDisplayName = computed(() => gateway.value?.name || 'adquirente');
 
 const stepUpOpen = ref(false);
 const stepUpLoading = ref(false);
@@ -98,6 +106,9 @@ watch(
                 });
                 gateway.value = data;
                 lastPixError.value = data.last_pix_error || null;
+                grossUpPayoutFee.value = Boolean(data.gross_up_payout_fee);
+                grossUpMessage.value = null;
+                grossUpSuccess.value = null;
                 const keys = data.credential_keys || [];
                 const saved = data.credential_values || {};
                 const initial = {};
@@ -123,11 +134,14 @@ watch(
                 extraFileUploads.value = {};
             } catch {
                 gateway.value = null;
+                grossUpPayoutFee.value = false;
             } finally {
                 loading.value = false;
             }
         } else {
             gateway.value = null;
+            grossUpPayoutFee.value = false;
+            grossUpMessage.value = null;
         }
     },
     { immediate: true }
@@ -135,6 +149,34 @@ watch(
 
 const inputClass =
     'block w-full rounded-xl border-2 border-zinc-200 bg-white px-4 py-2.5 text-zinc-900 placeholder-zinc-400 transition focus:border-[var(--color-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-primary)]/20 dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:placeholder-zinc-500';
+
+async function saveGrossUp(enabled) {
+    const slug = gateway.value?.slug;
+    if (!slug || !supportsPayoutGrossUp.value) return;
+    const previous = grossUpPayoutFee.value;
+    grossUpPayoutFee.value = Boolean(enabled);
+    savingGrossUp.value = true;
+    grossUpMessage.value = null;
+    grossUpSuccess.value = null;
+    try {
+        const { data } = await axios.put(
+            `${apiBase.value}/${encodeURIComponent(slug)}/gross-up-payout-fee`,
+            { enabled: Boolean(enabled) },
+            { headers: { 'X-CSRF-TOKEN': getCsrfToken() } }
+        );
+        grossUpPayoutFee.value = Boolean(data?.enabled);
+        grossUpSuccess.value = true;
+        grossUpMessage.value = grossUpPayoutFee.value
+            ? 'Ligado: o saque vai com valor a mais para cobrir a taxa.'
+            : 'Desligado: o saque envia o valor líquido exato.';
+    } catch (e) {
+        grossUpPayoutFee.value = previous;
+        grossUpSuccess.value = false;
+        grossUpMessage.value = e.response?.data?.message || 'Não foi possível salvar o interruptor.';
+    } finally {
+        savingGrossUp.value = false;
+    }
+}
 
 function buildTestPayload() {
     const keys = gateway.value?.credential_keys || [];
@@ -517,6 +559,32 @@ const canTestConnection = computed(() => {
                 </div>
 
                 <div v-else-if="gateway" class="flex flex-1 flex-col overflow-y-auto p-4">
+                    <div
+                        v-if="supportsPayoutGrossUp"
+                        class="mb-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-600 dark:bg-zinc-800/50"
+                    >
+                        <p class="mb-3 text-sm font-semibold text-zinc-900 dark:text-white">
+                            Taxa de saque {{ gatewayDisplayName }}
+                        </p>
+                        <Toggle
+                            :model-value="grossUpPayoutFee"
+                            :disabled="savingGrossUp"
+                            label="Enviar valor a mais para cobrir a taxa"
+                            @update:model-value="saveGrossUp"
+                        />
+                        <p class="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+                            Desligado, a {{ gatewayDisplayName }} recebe o valor líquido exato e a taxa sai do saldo da carteira.
+                            Ligado, o saque inclui a taxa fixa e o percentual configurados nesta adquirente.
+                        </p>
+                        <p
+                            v-if="grossUpMessage"
+                            class="mt-2 text-xs"
+                            :class="grossUpSuccess ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'"
+                        >
+                            {{ grossUpMessage }}
+                        </p>
+                    </div>
+
                     <div
                         v-if="gateway.signup_url || supportContacts.length"
                         class="mb-6 space-y-2"

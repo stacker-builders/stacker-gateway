@@ -647,6 +647,7 @@ Route::prefix('plataforma')->name('plataforma.')->group(function () {
         Route::put('/configuracoes/gateways/order', [\App\Http\Controllers\GatewaysController::class, 'updateOrder'])->name('gateways.order');
         Route::get('/configuracoes/gateways/{slug}', [\App\Http\Controllers\GatewaysController::class, 'show'])->name('gateways.show');
         Route::put('/configuracoes/gateways/{slug}', [\App\Http\Controllers\GatewaysController::class, 'update'])->name('gateways.update');
+        Route::put('/configuracoes/gateways/{slug}/gross-up-payout-fee', [\App\Http\Controllers\GatewaysController::class, 'updateGrossUp'])->name('gateways.gross-up');
         Route::put('/configuracoes/gateways/{slug}/enabled', [\App\Http\Controllers\GatewaysController::class, 'updateEnabled'])->name('gateways.enabled');
         Route::post('/configuracoes/gateways/{slug}/test', [\App\Http\Controllers\GatewaysController::class, 'test'])->name('gateways.test');
         Route::post('/configuracoes/gateways/{slug}/certificate', [\App\Http\Controllers\GatewaysController::class, 'updateCertificate'])->name('gateways.certificate');
@@ -660,6 +661,7 @@ Route::prefix('plataforma')->name('plataforma.')->group(function () {
         Route::put('/financeiro/gateways/order', [\App\Http\Controllers\GatewaysController::class, 'updateOrder'])->name('financeiro.gateways.order');
         Route::get('/financeiro/gateways/{slug}', [\App\Http\Controllers\GatewaysController::class, 'show'])->name('financeiro.gateways.show');
         Route::put('/financeiro/gateways/{slug}', [\App\Http\Controllers\GatewaysController::class, 'update'])->name('financeiro.gateways.update');
+        Route::put('/financeiro/gateways/{slug}/gross-up-payout-fee', [\App\Http\Controllers\GatewaysController::class, 'updateGrossUp'])->name('financeiro.gateways.gross-up');
         Route::put('/financeiro/gateways/{slug}/enabled', [\App\Http\Controllers\GatewaysController::class, 'updateEnabled'])->name('financeiro.gateways.enabled');
         Route::post('/financeiro/gateways/{slug}/test', [\App\Http\Controllers\GatewaysController::class, 'test'])->name('financeiro.gateways.test');
         Route::post('/financeiro/gateways/{slug}/certificate', [\App\Http\Controllers\GatewaysController::class, 'updateCertificate'])->name('financeiro.gateways.certificate');

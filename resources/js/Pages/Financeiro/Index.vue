@@ -34,7 +34,7 @@ const props = defineProps({
     pending_receive_by_date: { type: Array, default: () => [] },
     /** Líquido mínimo efetivo (plataforma × gateway). */
     withdrawal_minimum_net_brl: { type: Number, default: 0 },
-    /** Valor bruto mínimo a solicitar para atingir o líquido (após taxa de saque). */
+    /** Valor mínimo a solicitar. A taxa da plataforma é descontada desse valor. */
     withdrawal_minimum_gross_brl: { type: Number, default: null },
     seller_profile: {
         type: Object,
@@ -517,6 +517,34 @@ const withdrawalFeeHint = computed(() => {
     const w = props.fee_preview?.withdrawal;
     if (!w) return '';
     return `Taxa de saque efetiva: ${w.percent ?? 0}% + ${formatBRL(w.fixed ?? 0)} sobre o valor solicitado.`;
+});
+
+function withdrawalFeeBreakdown(gross) {
+    const grossCents = Math.round((Number(gross) || 0) * 100);
+    if (grossCents <= 0) {
+        return { fee: 0, net: 0 };
+    }
+    const w = props.fee_preview?.withdrawal || {};
+    const percentUnits = Math.round((Number(w.percent) || 0) * 10000);
+    const fixedCents = Math.round((Number(w.fixed) || 0) * 100);
+    // Mesmo arredondamento half-up do backend: 50,00 com 0,99% gera taxa 0,50.
+    const rawFeeCents = (grossCents * percentUnits) / 1000000 + fixedCents;
+    let feeCents = Math.floor(rawFeeCents + 0.5);
+    if (feeCents > grossCents) {
+        feeCents = grossCents;
+    }
+    return {
+        fee: feeCents / 100,
+        net: (grossCents - feeCents) / 100,
+    };
+}
+
+const withdrawReceivePreview = computed(() => {
+    const amount = parsedWithdrawAmount.value;
+    if (amount <= 0) {
+        return null;
+    }
+    return withdrawalFeeBreakdown(amount);
 });
 
 const payoutPixLabelDisplay = computed(() => {
@@ -1462,9 +1490,6 @@ const inputClass =
                             class="mt-2 text-xs leading-snug text-zinc-500 dark:text-zinc-400"
                         >
                             Valor mínimo do saque: {{ formatBRL(withdrawal_minimum_gross_brl) }}
-                            <span v-if="Number(withdrawal_minimum_net_brl) > 0">
-                                (líquido mínimo {{ formatBRL(withdrawal_minimum_net_brl) }})
-                            </span>
                         </p>
                         <p class="mt-2 text-xs leading-snug text-zinc-500 dark:text-zinc-400">
                             {{ t('finance.withdraw_modal_bucket_hint', 'Escolha a carteira do método em que as vendas entraram (PIX, cartão ou boleto). O saldo total da página soma as três.') }}
@@ -1524,6 +1549,17 @@ const inputClass =
                                 <p v-if="withdrawCrossBucketHint" class="mt-1 text-sm text-amber-700 dark:text-amber-300">
                                     {{ withdrawCrossBucketHint }}
                                 </p>
+                                <div
+                                    v-if="withdrawReceivePreview"
+                                    class="mt-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 dark:border-zinc-600 dark:bg-zinc-900/40"
+                                >
+                                    <p class="text-sm font-medium text-zinc-900 dark:text-white">
+                                        Você receberá {{ formatBRL(withdrawReceivePreview.net) }}
+                                    </p>
+                                    <p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                                        Taxa da plataforma: {{ formatBRL(withdrawReceivePreview.fee) }}
+                                    </p>
+                                </div>
                                 <p v-if="withdrawForm.errors.amount" class="mt-1 text-sm text-red-600">{{ withdrawForm.errors.amount }}</p>
                             </div>
                             <div>

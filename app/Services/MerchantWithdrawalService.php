@@ -105,14 +105,11 @@ class MerchantWithdrawalService
         }
 
         $required = WithdrawalMinimumService::effectiveRequiredMinNet();
-        if ($required > 0 && $feeCalc['net'] + 0.0001 < $required) {
-            $minGross = EffectiveMerchantFees::minimumWithdrawalGrossForTargetNet($tenantId, $required);
-            $msg = $minGross !== null
-                ? 'O valor mínimo do saque é R$ '
-                    .number_format($minGross, 2, ',', '.').' (valor total a solicitar).'
-                : 'O valor solicitado é inferior ao mínimo permitido. Aumente o valor ou contate o suporte.';
-
-            throw ValidationException::withMessages(['amount' => $msg]);
+        // O mínimo vale sobre o valor solicitado. A taxa da plataforma sai desse valor e não aumenta o pedido.
+        if ($required > 0 && $amount + 0.0001 < $required) {
+            throw ValidationException::withMessages([
+                'amount' => 'O valor mínimo do saque é R$ '.number_format($required, 2, ',', '.').'.',
+            ]);
         }
 
         $withdrawal = DB::transaction(function () use ($user, $tenantId, $amount, $feeCalc, $bucket, $col, $notes) {

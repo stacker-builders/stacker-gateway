@@ -2236,7 +2236,7 @@ function submitSettlement() {
                                         )
                                     </p>
                                     <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                                        Após salvar, este valor atualiza. Taxa de saque do merchant (aba Taxas) pode elevar o valor bruto solicitado.
+                                        Após salvar, este valor atualiza. A taxa de saque do merchant é descontada do valor solicitado.
                                     </p>
                                 </div>
                             </div>

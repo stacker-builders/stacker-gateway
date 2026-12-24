@@ -15,6 +15,7 @@ use App\Services\CajuPay\CajuPayWebhookBootstrapService;
 use App\Services\Versell\VersellWebhookBootstrapService;
 use App\Services\Xflow\XflowWebhookBootstrapService;
 use App\Services\Okto\OktoWebhookBootstrapService;
+use App\Services\Payout\PayoutFeeGrossUp;
 use App\Services\Woovi\WooviWebhookBootstrapService;
 use App\Support\GatewayPluginRequirement;
 use App\Support\GatewayWebhookUrl;
@@ -248,6 +249,8 @@ class GatewaysController extends Controller
             'last_pix_error_at' => $slug === 'okto'
                 ? (trim((string) ($decrypted['last_pix_error_at'] ?? '')) ?: null)
                 : null,
+            'supports_payout_gross_up' => PayoutFeeGrossUp::supports($slug),
+            'gross_up_payout_fee' => PayoutFeeGrossUp::supports($slug) && PayoutFeeGrossUp::enabled($slug),
         ];
 
         return response()->json($payload)->header('Cache-Control', 'no-store, no-cache, must-revalidate');
@@ -521,6 +524,39 @@ class GatewaysController extends Controller
                 'cash_in' => $diagnosis['cash_in'],
                 'cash_out' => $diagnosis['cash_out'],
             ] : null,
+        ]);
+    }
+
+    public function updateGrossUp(Request $request, string $slug): JsonResponse
+    {
+        $gateway = GatewayRegistry::get($slug);
+        if (! $gateway) {
+            abort(404, 'Gateway não encontrado.');
+        }
+
+        if ($locked = $this->pluginLockedResponse($slug)) {
+            return $locked;
+        }
+
+        if (! PayoutFeeGrossUp::supports($slug) || $slug === 'cajupay') {
+            abort(404, 'Esta adquirente não usa o interruptor de taxa de saque.');
+        }
+
+        $request->validate([
+            'enabled' => ['required', 'boolean'],
+        ]);
+
+        $enabled = $request->boolean('enabled');
+        PayoutFeeGrossUp::setEnabled($slug, $enabled);
+
+        PlatformAuditService::log('platform.gateway.gross_up_payout_fee', [
+            'slug' => $slug,
+            'enabled' => $enabled,
+        ], $request);
+
+        return response()->json([
+            'success' => true,
+            'enabled' => PayoutFeeGrossUp::enabled($slug),
         ]);
     }
 

@@ -4,7 +4,6 @@ namespace App\Services\CajuPay;
 
 use App\Models\GatewayCredential;
 use App\Models\Withdrawal;
-use App\Services\EffectiveMerchantFees;
 use App\Services\Payout\GatewayPayoutEconomics;
 use App\Services\Withdrawal\WithdrawalMinimumService;
 use App\Services\WithdrawalPixReceiptService;
@@ -53,28 +52,15 @@ class CajuPayPayoutService
         $requiredNet = WithdrawalMinimumService::effectiveRequiredMinNet($economics);
         $minCents = (int) max(1, (int) round($requiredNet * 100));
 
-        $netCents = (int) round($net * 100);
-        if ($netCents < $minCents) {
-            $tenantId = (int) $withdrawal->tenant_id;
-            $minGross = EffectiveMerchantFees::minimumWithdrawalGrossForTargetNet($tenantId, $requiredNet);
-            $msg = $minGross !== null
-                ? 'O valor mínimo do saque é R$ '
-                    .number_format($minGross, 2, ',', '.').' (valor total a solicitar).'
-                : 'O valor solicitado é inferior ao mínimo permitido.';
-
-            return ['ok' => false, 'error' => $msg];
+        $requestedCents = (int) round(((float) $withdrawal->amount) * 100);
+        if ($requestedCents < $minCents) {
+            return ['ok' => false, 'error' => 'O valor mínimo do saque é R$ '.number_format($requiredNet, 2, ',', '.').'.'];
         }
 
         // Desligado (padrão): valor líquido exato. Ligado: soma a taxa de saque
         // da conta para o infoprodutor receber o líquido depois do desconto da Caju.
         $grossUp = CajuPayPayoutGrossUp::enabled();
-        $apiAmount = $grossUp
-            ? GatewayPayoutEconomics::transferAmountBrlForApi(
-                $net,
-                (float) ($economics['admin_fee_payout_brl'] ?? 0),
-                (float) ($economics['admin_fee_payout_percent'] ?? 0),
-            )
-            : round($net, 2);
+        $apiAmount = GatewayPayoutEconomics::amountSentToApi('cajupay', $net, $economics);
         $amountCents = (int) round($apiAmount * 100);
 
         $http = $this->httpForCredentials($credentials);
