@@ -235,6 +235,25 @@ class GatewayPayoutEconomics
     }
 
     /**
+     * Valor enviado na API: líquido exato, ou líquido + taxa quando o interruptor da adquirente estiver ligado.
+     *
+     * @param  array{admin_fee_payout_brl?: float, admin_fee_payout_percent?: float}  $economics
+     */
+    public static function amountSentToApi(string $slug, float $sellerNet, array $economics): float
+    {
+        $net = round(max(0.0, $sellerNet), 2);
+        if (! PayoutFeeGrossUp::enabled($slug)) {
+            return $net;
+        }
+
+        return self::transferAmountBrlForApi(
+            $net,
+            (float) ($economics['admin_fee_payout_brl'] ?? 0),
+            (float) ($economics['admin_fee_payout_percent'] ?? 0),
+        );
+    }
+
+    /**
      * Valor a enviar na API de payout quando o adquirente desconta taxa (fixo e/ou %) do valor da ordem:
      * o infoprodutor deve receber exatamente o líquido informado em $sellerNet.
      *

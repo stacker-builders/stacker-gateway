@@ -6,7 +6,6 @@ use App\Gateways\Xpag\XpagDriver;
 use App\Models\GatewayCredential;
 use App\Models\User;
 use App\Models\Withdrawal;
-use App\Services\EffectiveMerchantFees;
 use App\Services\Payout\GatewayPayoutEconomics;
 use App\Services\Payout\PayoutUserSettings;
 use App\Services\Payout\WithdrawalPayoutDestination;
@@ -43,20 +42,10 @@ class XpagPayoutService
         $economics = GatewayPayoutEconomics::fromCredentialsArray('xpag', $credentials);
         $requiredNet = WithdrawalMinimumService::effectiveRequiredMinNet($economics);
         $minCents = (int) max(1, (int) round($requiredNet * 100));
-        $apiAmount = GatewayPayoutEconomics::transferAmountBrlForApi(
-            $net,
-            $economics['admin_fee_payout_brl'],
-            $economics['admin_fee_payout_percent'] ?? 0.0,
-        );
-        $amountCents = (int) round($net * 100);
+        $apiAmount = GatewayPayoutEconomics::amountSentToApi('xpag', $net, $economics);
+        $amountCents = (int) round(((float) $withdrawal->amount) * 100);
         if ($amountCents < $minCents) {
-            $tenantId = (int) $withdrawal->tenant_id;
-            $minGross = EffectiveMerchantFees::minimumWithdrawalGrossForTargetNet($tenantId, $requiredNet);
-            $msg = $minGross !== null
-                ? 'O valor mínimo do saque é R$ '.number_format($minGross, 2, ',', '.').' (valor total a solicitar).'
-                : 'O valor solicitado é inferior ao mínimo permitido.';
-
-            return ['ok' => false, 'error' => $msg];
+            return ['ok' => false, 'error' => 'O valor mínimo do saque é R$ '.number_format($requiredNet, 2, ',', '.').'.'];
         }
 
         $settings = is_array($owner->payout_settings) ? $owner->payout_settings : [];

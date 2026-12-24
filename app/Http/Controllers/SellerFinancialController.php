@@ -201,9 +201,8 @@ class SellerFinancialController extends Controller
             );
 
         $requiredWithdrawalNet = WithdrawalMinimumService::effectiveRequiredMinNet();
-        $withdrawalMinimumGross = $requiredWithdrawalNet > 0
-            ? EffectiveMerchantFees::minimumWithdrawalGrossForTargetNet($tenantId, $requiredWithdrawalNet)
-            : null;
+        // Mínimo sobre o valor solicitado; a taxa da plataforma é descontada depois, sem elevar o pedido.
+        $withdrawalMinimumGross = $requiredWithdrawalNet > 0 ? $requiredWithdrawalNet : null;
 
         return Inertia::render('Financeiro/Index', [
             'wallet' => $walletPayload,
