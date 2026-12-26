@@ -42,9 +42,12 @@ return Application::configure(basePath: dirname(__DIR__))
         });
 
         // Cookies do instalador são emitidos via setcookie() standalone (não cifrados pelo Laravel).
+        // _fbc/_fbp são gravados pelo Pixel da Meta em texto puro; sem esta exceção o GET do checkout chega vazio.
         $middleware->encryptCookies(except: [
             \App\Support\InstallerGuard::COOKIE_INSTALLER,
             \App\Support\InstallerGuard::COOKIE_ADMIN_BOOTSTRAP,
+            '_fbc',
+            '_fbp',
         ]);
 
         // Webhooks recebem POST de gateways externos sem CSRF token

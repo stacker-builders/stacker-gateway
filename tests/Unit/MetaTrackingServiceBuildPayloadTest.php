@@ -168,6 +168,10 @@ class MetaTrackingServiceBuildPayloadTest extends TestCase
             'https://example.test/c/meta-url-persist?fbclid=xyz',
             $payload['data'][0]['event_source_url'] ?? null
         );
+        $this->assertSame(
+            app(\App\Services\Meta\MetaUserDataHasher::class)->hashCountry('br'),
+            $payload['data'][0]['user_data']['country'] ?? null
+        );
     }
 
     public function test_merge_session_attribution_copies_event_source_url(): void

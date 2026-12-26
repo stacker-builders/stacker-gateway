@@ -515,6 +515,10 @@ class CheckoutController extends Controller
             ? (string) config('telegram.access_starts_notice', \App\Models\TelegramAccessGrant::accessStartsNotice())
             : null;
 
+        if ($checkoutSession instanceof CheckoutSession && ! $isBuilderPreview) {
+            app(MetaTrackingService::class)->queueFbcCookie($checkoutSession, $request);
+        }
+
         return Inertia::render('Checkout/Show', $payload);
     }
 

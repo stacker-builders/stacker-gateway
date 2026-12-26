@@ -41,6 +41,7 @@ class MetaEventContextResolver
             phone: $session->phone ?? ($overrides['phone'] ?? null),
             firstName: $firstName,
             lastName: $lastName,
+            country: 'br',
             externalId: $externalId,
             externalIds: $externalId !== null ? [$externalId] : [],
             value: $value,
