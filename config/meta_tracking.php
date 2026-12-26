@@ -80,4 +80,15 @@ return [
 
     'http_timeout' => (int) env('META_TRACKING_HTTP_TIMEOUT', 12),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Espera do backup de landing
+    |--------------------------------------------------------------------------
+    |
+    | PageView/InitiateCheckout do GET saem alguns segundos depois quando fbp
+    | ou fbc ainda não chegaram, para o espelho do navegador gravar os cookies.
+    |
+    */
+    'landing_attribution_wait_seconds' => (int) env('META_TRACKING_LANDING_WAIT', 4),
+
 ];

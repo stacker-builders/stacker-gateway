@@ -17,6 +17,14 @@ class MetaUserDataHasherTest extends TestCase
         $this->assertSame(64, strlen($a ?? ''));
     }
 
+    public function test_placeholder_checkout_email_is_omitted(): void
+    {
+        $hasher = new MetaUserDataHasher;
+
+        $this->assertNull($hasher->hashEmail('cajupay.abc123@checkout.invalid'));
+        $this->assertNull($hasher->hashEmail('not-an-email'));
+    }
+
     public function test_phone_strips_non_digits_before_hash(): void
     {
         $hasher = new MetaUserDataHasher;

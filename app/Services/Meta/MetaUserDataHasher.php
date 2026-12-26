@@ -41,7 +41,12 @@ class MetaUserDataHasher
             return null;
         }
 
-        return hash('sha256', strtolower(trim($email)));
+        $normalized = strtolower(trim($email));
+        if (! str_contains($normalized, '@') || str_ends_with($normalized, '@checkout.invalid')) {
+            return null;
+        }
+
+        return hash('sha256', $normalized);
     }
 
     /**

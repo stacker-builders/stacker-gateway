@@ -9,6 +9,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Services\AffiliateConversionPixels;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Log;
 
 class MetaTrackingService
@@ -106,6 +107,7 @@ class MetaTrackingService
         string $eventName,
         string $eventId,
         array $overrides = [],
+        int $delaySeconds = 0,
     ): array {
         if (! $this->isServerEnabled($eventName)) {
             return [];
@@ -132,6 +134,7 @@ class MetaTrackingService
             contextId: (int) $session->id,
             tenantId: $session->tenant_id ? (int) $session->tenant_id : null,
             context: $this->contextResolver->forCheckoutSession($session, $overrides),
+            delaySeconds: $delaySeconds,
         );
     }
 
@@ -175,17 +178,20 @@ class MetaTrackingService
         ], fn ($v) => $v !== null && $v !== '');
 
         $token = (string) $session->session_token;
+        $delaySeconds = $this->landingAttributionWaitSeconds($session);
         $pageview = $this->queueSessionEvent(
             $session,
             'PageView',
             self::eventId('pageview', ['session_token' => $token]),
             $overrides,
+            $delaySeconds,
         );
         $initiate = $this->queueSessionEvent(
             $session,
             'InitiateCheckout',
             self::eventId('initiate_checkout', ['session_token' => $token]),
             $overrides,
+            $delaySeconds,
         );
 
         if (config('meta_tracking.debug')) {
@@ -205,6 +211,10 @@ class MetaTrackingService
     public function shouldQueueCheckoutLandingBackup(CheckoutSession $session): bool
     {
         if (trim((string) ($session->meta_fbclid ?? '')) !== '') {
+            return true;
+        }
+
+        if (trim((string) ($session->meta_fbc ?? '')) !== '') {
             return true;
         }
 
@@ -350,6 +360,7 @@ class MetaTrackingService
         ?int $tenantId,
         MetaEventContext $context,
         bool $onlyIfNew = false,
+        int $delaySeconds = 0,
     ): array {
         $queued = [];
 
@@ -379,9 +390,12 @@ class MetaTrackingService
                 continue;
             }
 
-            SendMetaTrackingEventJob::dispatch($record->id)
+            $pending = SendMetaTrackingEventJob::dispatch($record->id)
                 ->onQueue((string) config('meta_tracking.queue'))
                 ->afterResponse();
+            if ($delaySeconds > 0) {
+                $pending->delay(now()->addSeconds($delaySeconds));
+            }
             $queued[] = $record->id;
         }
 
@@ -631,6 +645,44 @@ class MetaTrackingService
     }
 
     /**
+     * Grava _fbc no navegador quando o clique veio na URL e o cookie ainda não existe
+     * ou pertence a outro fbclid. O Pixel e a CAPI passam a usar o mesmo valor.
+     */
+    public function queueFbcCookie(CheckoutSession $session, Request $request): void
+    {
+        $fbc = is_string($session->meta_fbc) ? trim($session->meta_fbc) : '';
+        if ($fbc === '' || ! str_starts_with($fbc, 'fb.') || mb_strlen($fbc) > 512) {
+            $fbclid = is_string($session->meta_fbclid) ? trim($session->meta_fbclid) : '';
+            if ($fbclid === '') {
+                return;
+            }
+            $fbc = CheckoutSession::buildFbcFromFbclid($fbclid);
+        }
+
+        $existing = $this->metaBrowserCookie($request, '_fbc');
+        $queryFbclid = $request->query('fbclid');
+        $queryFbclid = is_string($queryFbclid) ? trim($queryFbclid) : '';
+        if ($existing !== null) {
+            $existingClick = $this->clickIdFromFbc($existing);
+            if ($queryFbclid === '' || $existingClick === $queryFbclid) {
+                return;
+            }
+        }
+
+        Cookie::queue(cookie(
+            '_fbc',
+            $fbc,
+            60 * 24 * 90,
+            '/',
+            null,
+            $request->isSecure(),
+            false,
+            false,
+            'lax'
+        ));
+    }
+
+    /**
      * Atributos de atribuição para a primeira gravação da sessão.
      * O cookie real do navegador, quando existe, entra no lugar do fbc derivado.
      *
@@ -717,9 +769,33 @@ class MetaTrackingService
         return $orderMetadata;
     }
 
+    private function landingAttributionWaitSeconds(CheckoutSession $session): int
+    {
+        $session->refresh();
+        if (! $this->isBlank($session->meta_fbc) && ! $this->isBlank($session->meta_fbp)) {
+            return 0;
+        }
+
+        return max(0, (int) config('meta_tracking.landing_attribution_wait_seconds', 4));
+    }
+
+    private function clickIdFromFbc(string $fbc): string
+    {
+        $parts = explode('.', $fbc);
+        $last = trim((string) ($parts[count($parts) - 1] ?? ''));
+
+        return $last;
+    }
+
     private function metaBrowserCookie(Request $request, string $name): ?string
     {
         $value = $request->cookies->get($name);
+        if (! is_string($value) || trim($value) === '') {
+            $value = $request->cookie($name);
+        }
+        if (! is_string($value) || trim($value) === '') {
+            $value = $this->rawCookieFromHeader($request, $name);
+        }
         if (! is_string($value)) {
             return null;
         }
@@ -730,6 +806,29 @@ class MetaTrackingService
         }
 
         return $value;
+    }
+
+    private function rawCookieFromHeader(Request $request, string $name): ?string
+    {
+        $header = (string) $request->headers->get('Cookie', '');
+        if ($header === '') {
+            return null;
+        }
+
+        foreach (explode(';', $header) as $part) {
+            $pair = explode('=', trim($part), 2);
+            if (count($pair) !== 2 || $pair[0] !== $name) {
+                continue;
+            }
+            $raw = trim($pair[1]);
+            try {
+                return rawurldecode($raw);
+            } catch (\Throwable) {
+                return $raw;
+            }
+        }
+
+        return null;
     }
 
     private function isBlank(mixed $value): bool

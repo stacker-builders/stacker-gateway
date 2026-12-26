@@ -94,6 +94,109 @@ class MetaCheckoutAdTrafficTest extends TestCase
             $context,
         );
         $this->assertSame($session->meta_page_url, $payload['data'][0]['event_source_url'] ?? null);
+        $this->assertNotEmpty($payload['data'][0]['user_data']['fbc'] ?? null);
+        $this->assertStringContainsString('ad_click_99', (string) ($payload['data'][0]['user_data']['fbc'] ?? ''));
+    }
+
+    public function test_checkout_get_reads_plain_fbc_cookie_when_url_has_no_fbclid(): void
+    {
+        Queue::fake();
+
+        User::factory()->create(['role' => User::ROLE_INFOPRODUTOR, 'tenant_id' => 1]);
+
+        $this->createTestProduct([
+            'checkout_slug' => 'metaadcookie',
+            'conversion_pixels' => [
+                'meta' => [
+                    'enabled' => true,
+                    'entries' => [
+                        ['pixel_id' => '121212121', 'access_token' => 'tok'],
+                    ],
+                ],
+            ],
+        ]);
+
+        $cookieFbc = 'fb.1.1710000000000.COOKIECLICK99';
+        $this->withUnencryptedCookie('_fbc', $cookieFbc)
+            ->withUnencryptedCookie('_fbp', 'fb.1.1710000000000.998877')
+            ->get('/c/metaadcookie?utm_source=facebook')
+            ->assertOk();
+
+        $session = CheckoutSession::query()->where('checkout_slug', 'metaadcookie')->latest('id')->first();
+        $this->assertNotNull($session);
+        $this->assertSame($cookieFbc, $session->meta_fbc);
+        $this->assertSame('fb.1.1710000000000.998877', $session->meta_fbp);
+
+        $context = app(\App\Services\Meta\MetaEventContextResolver::class)->forCheckoutSession($session);
+        $payload = app(\App\Services\Meta\MetaTrackingService::class)->buildPayload(
+            'PageView',
+            'pv:'.$session->session_token,
+            $context,
+        );
+        $this->assertSame($cookieFbc, $payload['data'][0]['user_data']['fbc'] ?? null);
+        $this->assertSame('fb.1.1710000000000.998877', $payload['data'][0]['user_data']['fbp'] ?? null);
+    }
+
+    public function test_checkout_get_with_fbclid_sets_plain_fbc_cookie(): void
+    {
+        Queue::fake();
+
+        User::factory()->create(['role' => User::ROLE_INFOPRODUTOR, 'tenant_id' => 1]);
+
+        $this->createTestProduct([
+            'checkout_slug' => 'metaadsetcookie',
+            'conversion_pixels' => [
+                'meta' => [
+                    'enabled' => true,
+                    'entries' => [
+                        ['pixel_id' => '343434343', 'access_token' => 'tok'],
+                    ],
+                ],
+            ],
+        ]);
+
+        $response = $this->get('/c/metaadsetcookie?fbclid=SETCOOKIECLICK');
+        $response->assertOk();
+        $response->assertPlainCookie('_fbc');
+
+        $session = CheckoutSession::query()->where('checkout_slug', 'metaadsetcookie')->latest('id')->first();
+        $this->assertNotNull($session);
+        $this->assertNotEmpty($session->meta_fbc);
+        $this->assertStringContainsString('SETCOOKIECLICK', (string) $session->meta_fbc);
+        $this->assertSame($session->meta_fbc, $response->getCookie('_fbc', false)?->getValue());
+    }
+
+    public function test_checkout_get_with_fbc_cookie_queues_landing_backup(): void
+    {
+        Queue::fake();
+
+        User::factory()->create(['role' => User::ROLE_INFOPRODUTOR, 'tenant_id' => 1]);
+
+        $this->createTestProduct([
+            'checkout_slug' => 'metaadcookieonly',
+            'conversion_pixels' => [
+                'meta' => [
+                    'enabled' => true,
+                    'entries' => [
+                        ['pixel_id' => '565656565', 'access_token' => 'tok'],
+                    ],
+                ],
+            ],
+        ]);
+
+        $this->withUnencryptedCookie('_fbc', 'fb.1.1710000000000.COOKIEONLY')
+            ->get('/c/metaadcookieonly')
+            ->assertOk();
+
+        $session = CheckoutSession::query()->where('checkout_slug', 'metaadcookieonly')->latest('id')->first();
+        $this->assertNotNull($session);
+        $this->assertSame('fb.1.1710000000000.COOKIEONLY', $session->meta_fbc);
+        $this->assertDatabaseHas('meta_tracking_events', [
+            'event_name' => 'PageView',
+            'event_id' => 'pv:'.$session->session_token,
+            'pixel_id' => '565656565',
+        ]);
+        Queue::assertPushed(SendMetaTrackingEventJob::class);
     }
 
     public function test_checkout_get_without_ad_params_does_not_queue_landing_backup(): void
